@@ -1,0 +1,139 @@
+# Versions and publishes @cloudflare/artifacts with Changesets.
+# npm trusted publishing names this file and the npm environment, so keep both names.
+#
+# Each push to main either opens or updates the Version Packages pull request (when
+# changesets are pending) or, after that pull request merges, publishes the new version.
+# The jobs follow the Changesets guide for trusted publishing: only the publish job
+# can mint an npm token, and it publishes the tarball the pack job built and checked.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select-mode:
+    name: Select mode
+    if: github.repository == 'cloudflare/artifacts-sdk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+      publish-plan-artifact-id: ${{ steps.select-mode.outputs.publish-plan-artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          require-lockfile: true
+      - id: select-mode
+        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  version:
+    name: Version Packages pull request
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          require-lockfile: true
+      - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        env:
+          # @changesets/changelog-github reads it to link each entry to its pull request.
+          GITHUB_TOKEN: ${{ github.token }}
+
+  pack:
+    name: Check and pack
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      pack-dir-artifact-id: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          require-lockfile: true
+      # Builds the SDK, then lint, typecheck, unit tests, the package contract and the
+      # packed check. Every package comes from the lockfile: the packed check links
+      # the locked packages instead of installing, so nothing new from the registry
+      # runs before the pack step.
+      - run: pnpm check
+      - id: pack
+        uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
+      # The pack action leaves the tarball it uploaded in $RUNNER_TEMP. Check that
+      # exact file, not a second pack, and record its digest: publish uploads it
+      # only when this job passes.
+      - name: Check the packed tarball
+        run: |
+          shopt -s globstar nullglob
+          tarballs=("$RUNNER_TEMP"/changeset-pack-*/**/*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one tarball from the pack step, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          node packages/sdk/scripts/check-packed.mjs "${tarballs[0]}"
+          sha256sum "${tarballs[0]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish to npm
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Add required reviewers to this environment to approve each publish.
+    environment: npm
+    permissions:
+      contents: write # git tags and GitHub releases
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          require-lockfile: true
+      - id: publish
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
+        env:
+          PNPM_CONFIG_PROVENANCE: "true"
+      # Writes each published tarball's digests to the run summary, for the release record.
+      # npm can take a moment to serve a version it has just accepted.
+      - name: Record tarball digests
+        if: steps.publish.outputs.published == 'true'
+        env:
+          PUBLISHED: ${{ steps.publish.outputs.published-packages }}
+        run: |
+          for spec in $(echo "$PUBLISHED" | jq -r '.[] | "\(.name)@\(.version)"'); do
+            for _ in 1 2 3 4 5 6; do
+              digests=$(npm view "$spec" dist.integrity dist.shasum 2> /dev/null) && break
+              sleep 10
+            done
+            printf '%s\n%s\n\n' "$spec" "${digests:-not served yet; run npm view $spec dist}" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

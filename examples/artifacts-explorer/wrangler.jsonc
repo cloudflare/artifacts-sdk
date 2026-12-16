@@ -1,0 +1,22 @@
+// Proxy-mode backend for Artifacts Explorer. See README.md.
+{
+  "name": "artifacts-explorer",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Artifacts creates the namespace with its first repo, so nothing to provision.
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "artifacts-explorer" }],
+  "vars": {
+    "ARTIFACTS_NAMESPACE": "artifacts-explorer",
+    "ACCESS_TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
+    "ACCESS_AUD": "your-access-application-aud",
+    "WRITERS": "you@example.com"
+  }
+}

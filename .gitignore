@@ -1,0 +1,21 @@
+node_modules/
+dist/
+# Copied from the repo root when the package is packed (packages/sdk/scripts/copy-docs.mjs).
+packages/sdk/docs/
+packages/sdk/llms.txt
+.cloudflare/
+.DS_Store
+*.log
+.env
+.env.local
+scenarios/test-results/
+scenarios/playwright-report/
+
+# Local agent skills and their lock file.
+.agents/
+skills-lock.json
+
+# Real names and photos for the Explorer demo authors; never committed.
+examples/artifacts-explorer/src/*.local.ts
+# The header avatar's photo; the app shows initials without it.
+examples/artifacts-explorer/public/avatar.png

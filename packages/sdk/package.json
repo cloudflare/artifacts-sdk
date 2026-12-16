@@ -1,0 +1,90 @@
+{
+  "name": "@cloudflare/artifacts",
+  "version": "0.0.0",
+  "description": "TypeScript, Effect v4, and React SDK for building UI experiences on top of Cloudflare Artifacts, with a framework-free query store",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cloudflare/artifacts-sdk.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/cloudflare/artifacts-sdk/tree/main/packages/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/cloudflare/artifacts-sdk/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./effect": {
+      "types": "./dist/effect/index.d.ts",
+      "import": "./dist/effect/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./store": {
+      "types": "./dist/store/index.d.ts",
+      "import": "./dist/store/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
+    "./mock": {
+      "types": "./dist/mock/index.d.ts",
+      "import": "./dist/mock/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "llms.txt",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:dev": "vitest run --config vitest.dev.config.ts",
+    "prepack": "node ./scripts/copy-docs.mjs",
+    "check:pkg": "node ./scripts/copy-docs.mjs && node ./scripts/check-contract.mjs && publint && attw --pack . --profile esm-only",
+    "check:packed": "node ./scripts/check-packed.mjs",
+    "check:repro": "node ./scripts/check-repro.mjs"
+  },
+  "dependencies": {
+    "effect": "^4.2.1"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.2.0",
+    "jsdom": "^31.0.1",
+    "publint": "^0.3.12",
+    "react": "^19.2.0",
+    "tsdown": "^0.15.12",
+    "typescript": "^5.9.2",
+    "vitest": "5.1.2"
+  }
+}

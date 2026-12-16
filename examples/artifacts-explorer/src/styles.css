@@ -1,0 +1,31 @@
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import '@cloudflare/kumo/styles';
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--color-kumo-recessed);
+    color: var(--color-kumo-default);
+    font-family: 'Inter Variable', Inter, system-ui, -apple-system, sans-serif;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Template card dot grid. The hover hops and the settle that refills the
+   grid run in TemplateDots.tsx; this only fades the grid out from the corner. */
+.template-dots {
+  mask-image: radial-gradient(circle at top right, black 18%, transparent 74%);
+}
+
+.template-dot {
+  fill: var(--color-kumo-line);
+}

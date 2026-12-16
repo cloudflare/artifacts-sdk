@@ -1,0 +1,16 @@
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@source "../apps";
+@source ".";
+@import '@cloudflare/kumo/styles';
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@layer base {
+  body {
+    background-color: var(--color-kumo-canvas);
+    color: var(--color-kumo-default);
+    font-family: 'Inter Variable', Inter, system-ui, -apple-system, sans-serif;
+    margin: 0;
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "artifacts-sdk-workspace",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "scripts": {
+    "build": "pnpm --filter @cloudflare/artifacts build && pnpm -r --filter './examples/*' --filter './templates/*' build",
+    "build:sdk": "pnpm --filter @cloudflare/artifacts build",
+    "check": "pnpm check:name && pnpm build:sdk && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @cloudflare/artifacts check:pkg && pnpm --filter @cloudflare/artifacts check:packed",
+    "lint": "oxlint . && oxlint -c scripts/oxlint-scenario-browser.json scenarios/apps scenarios/shared",
+    "typecheck": "pnpm -r --filter './packages/*' --filter './examples/*' --filter './templates/*' typecheck",
+    "test": "pnpm --filter @cloudflare/artifacts test && pnpm --filter @examples/artifacts-explorer test && pnpm --filter artifacts-starter test",
+    "test:dev": "pnpm --filter @cloudflare/artifacts test:dev",
+    "check:name": "node scripts/check-package-name.mjs",
+    "check:docs": "pnpm build:sdk && node scripts/check-doc-snippets.mjs",
+    "check:linux-install": "bash scripts/check-linux-install.sh",
+    "check:repro": "pnpm --filter @cloudflare/artifacts check:repro",
+    "scenarios": "pnpm build:sdk && pnpm --filter @scenarios/artifacts-sdk test",
+    "dev": "pnpm --filter @examples/artifacts-explorer dev",
+    "dev:scenarios": "pnpm --filter @scenarios/artifacts-sdk dev",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "pnpm build:sdk && changeset publish"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.1.0",
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "oxlint": "^1.96.0",
+    "tsrs": "7.1.0-rc.1",
+    "typescript": "^5.9.2",
+    "vitest": "5.1.2"
+  }
+}

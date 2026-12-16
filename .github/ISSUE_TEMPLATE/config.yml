@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/cloudflare/artifacts-sdk/security/policy
+    about: Please don't file security issues in public. See how to report one.
+  - name: Questions and help
+    url: https://discord.cloudflare.com
+    about: Ask in the Cloudflare Developers Discord.
+  - name: Cloudflare Artifacts docs
+    url: https://developers.cloudflare.com/artifacts/
+    about: The Artifacts product, its API and its limits.

@@ -1,0 +1,12 @@
+{
+  "name": "@artifacts-sdk/packed-deps-react-18",
+  "private": true,
+  "description": "What check-packed.mjs links next to the packed SDK, locked by the workspace lockfile: React 18, the floor of the peer range.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "effect": "^4.2.1",
+    "jsdom": "^31.0.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

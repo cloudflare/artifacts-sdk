@@ -1,0 +1,21 @@
+packages:
+  - 'packages/*'
+  - 'examples/*'
+  - 'templates/*'
+  - 'scenarios'
+  # Locked dependencies for the packed-tarball checks (packages/sdk/scripts).
+  - 'packages/sdk/scripts/packed-deps/*'
+allowBuilds:
+  esbuild: true
+  # workerd ships its binary via platform optionalDependencies; its postinstall only
+  # hardlinks the binary over the JS shim and checks --version, so skipping it is safe.
+  workerd: false
+minimumReleaseAgeExclude:
+  - '@cloudflare/kumo@2.20.0'
+  - '@cloudflare/kumo@2.21.0'
+permissions:
+  '@cloudflare/oxlint-config':
+    skills: false
+# examples/* and templates/* ask for the published SDK, so a copy deploys on its own; here they get this one.
+overrides:
+  '@cloudflare/artifacts': 'workspace:*'
