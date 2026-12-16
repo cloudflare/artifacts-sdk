@@ -1,25 +1,33 @@
-# Weekly, one grouped pull request per ecosystem for minor and patch updates; each major
-# update gets its own. Security updates are grouped the same way, separately.
 version: 2
 updates:
-  # The root lockfile covers every workspace package.
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     groups:
       npm:
-        patterns: ["*"]
-        update-types: [minor, patch]
-      npm-security:
-        applies-to: security-updates
-        patterns: ["*"]
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
 
-  # Moves the commit SHAs the workflows pin actions to.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     groups:
       github-actions:
-        patterns: ["*"]
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
