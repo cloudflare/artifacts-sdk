@@ -5,12 +5,44 @@
 // the SDK develops with, then on React 18, the floor of the peer range. Nothing
 // is installed: see packed-project.mjs. Run `pnpm build` first.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { packedDeps, packedProject } from './packed-project.mjs';
 
 const pkgRoot = resolve(import.meta.dirname, '..');
+const repoRoot = resolve(pkgRoot, '../..');
+const tsc = join(repoRoot, 'node_modules/.bin/tsc');
+
+/** Verifies every exported subpath resolves its types under NodeNext (ESM) resolution. */
+function checkNodeNextTypes(dir, sdk) {
+  const manifest = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8'));
+  const lines = Object.keys(manifest.exports).map((subpath, index) => {
+    const spec = subpath === '.' ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
+    if (subpath.endsWith('.json')) {
+      return `import m${index} from '${spec}' with { type: 'json' }; void m${index};`;
+    }
+    return `import * as m${index} from '${spec}'; void m${index};`;
+  });
+  writeFileSync(join(dir, 'type-probe.ts'), `${lines.join('\n')}\n`);
+  writeFileSync(
+    join(dir, 'tsconfig.type-probe.json'),
+    JSON.stringify({
+      compilerOptions: {
+        module: 'nodenext',
+        moduleResolution: 'nodenext',
+        target: 'ES2022',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+      },
+      include: ['type-probe.ts'],
+    })
+  );
+  execFileSync(tsc, ['-p', 'tsconfig.type-probe.json'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });
+}
+
 const packDir = mkdtempSync(join(tmpdir(), 'artifacts-sdk-pack-'));
 const dirs = [packDir];
 try {
@@ -28,6 +60,9 @@ try {
     const withSource = maps.filter((file) => JSON.parse(readFileSync(join(sdk, file), 'utf8')).sourcesContent?.some(Boolean));
     if (maps.length === 0 || withSource.length > 0) {
       throw new Error(`The tarball's source maps must not embed source: ${withSource.join(', ') || 'no maps found'}`);
+    }
+    if (deps === 'react-19') {
+      checkNodeNextTypes(dir, sdk);
     }
     copyFileSync(join(pkgRoot, 'scripts/packed-smoke.mjs'), join(dir, 'packed-smoke.mjs'));
     execFileSync('node', ['packed-smoke.mjs'], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });

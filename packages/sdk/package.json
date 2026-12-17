@@ -61,12 +61,12 @@
     "test": "vitest run",
     "test:dev": "vitest run --config vitest.dev.config.ts",
     "prepack": "node ./scripts/copy-docs.mjs",
-    "check:pkg": "node ./scripts/copy-docs.mjs && node ./scripts/check-contract.mjs && publint && attw --pack . --profile esm-only",
+    "check:pkg": "node ./scripts/copy-docs.mjs && node ./scripts/check-contract.mjs && publint",
     "check:packed": "node ./scripts/check-packed.mjs",
     "check:repro": "node ./scripts/check-repro.mjs"
   },
   "dependencies": {
-    "effect": "^4.2.1"
+    "effect": "catalog:"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
@@ -77,14 +77,14 @@
     }
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.2",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.2.0",
-    "jsdom": "^31.0.1",
+    "@types/react": "catalog:",
+    "jsdom": "catalog:",
     "publint": "^0.3.12",
-    "react": "^19.2.0",
+    "react": "catalog:",
+    "react-dom": "^19.2.0",
     "tsdown": "^0.15.12",
-    "typescript": "^5.9.2",
-    "vitest": "5.1.2"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }
