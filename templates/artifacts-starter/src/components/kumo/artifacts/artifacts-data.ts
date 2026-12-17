@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 import { indexFileTree } from "./file-tree";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {

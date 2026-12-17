@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 import { useArtifactsView } from "./artifacts-context";
 import { resolveCurrentRef, resolveDefaultBranch } from "./artifacts-data";
 import type { ArtifactsLabels } from "./artifacts-labels";

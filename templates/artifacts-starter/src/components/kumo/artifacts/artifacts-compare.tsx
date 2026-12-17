@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 import { ArrowLeftIcon, GitDiffIcon } from "@phosphor-icons/react";
 import { useRef, useState, type ReactNode } from "react";
 import { Badge, Tabs, cn } from "@cloudflare/kumo";
