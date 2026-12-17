@@ -17,3 +17,5 @@ Every browser app goes through the real path: proxy transport → `createArtifac
 | `embedded-widgets` | Several providers on one page: sessions stay apart, widgets sharing a provider dedupe requests |
 | `artifacts-starter` | `templates/artifacts-starter` on its sample data (`vite --mode mock`, its own dev server): list → repo → file |
 | `release-notes` (Node, Vitest) | A server-side job on the Promise and Effect clients, including a 250-commit paginated history (`pnpm test`) |
+
+> Note: `@tanstack/react-query` and `@cloudflare/config` in `scenarios/package.json` are used by `scripts/check-doc-snippets.mjs` (`pnpm check:docs`) to type-check code fences in `docs/`.

@@ -4,8 +4,8 @@
   "description": "What check-packed.mjs links next to the packed SDK, locked by the workspace lockfile: React 18, the floor of the peer range.",
   "license": "Apache-2.0",
   "dependencies": {
-    "effect": "^4.2.1",
-    "jsdom": "^31.0.1",
+    "effect": "catalog:",
+    "jsdom": "catalog:",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   }

@@ -4,9 +4,10 @@
   "description": "What check-packed.mjs and check-node-floor.mjs link next to the packed SDK, locked by the workspace lockfile: React the SDK develops with.",
   "license": "Apache-2.0",
   "dependencies": {
-    "effect": "^4.2.1",
-    "jsdom": "^31.0.1",
-    "react": "^19.2.0",
+    "@types/react": "catalog:",
+    "effect": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
     "react-dom": "^19.2.0"
   }
 }
