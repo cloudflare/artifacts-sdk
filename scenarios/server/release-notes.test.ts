@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from 'vitest';
 import { gen, provide as provideEffect, runPromise } from 'effect/Effect';
 import { provide as provideLayer } from 'effect/Layer';
 import { createArtifactsClient } from '@cloudflare/artifacts';
 import { ArtifactsService, makeArtifactsLayer, makeProxyTransportLayer } from '@cloudflare/artifacts/effect';
-import { SCENARIO_USER_HEADER, createScenarioHandler } from '../server/scenarioServer';
+import { SCENARIO_USER_HEADER, createScenarioHandler } from './scenarioServer';
 
 /** A server-side job (CI bot, cron Worker) that writes release notes from a repo's history. */
 function inProcessFetch(user: string): typeof fetch {

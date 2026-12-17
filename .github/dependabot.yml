@@ -5,9 +5,23 @@ updates:
     schedule:
       interval: weekly
     groups:
+      npm-0x-and-prerelease:
+        patterns:
+          - "tsdown"
+          - "publint"
+          - "@cloudflare/oxlint-config"
+          - "tsrs"
+        update-types:
+          - minor
+          - patch
       npm:
         patterns:
           - "*"
+        exclude-patterns:
+          - "tsdown"
+          - "publint"
+          - "@cloudflare/oxlint-config"
+          - "tsrs"
         update-types:
           - minor
           - patch
