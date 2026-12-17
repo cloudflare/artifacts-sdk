@@ -207,7 +207,9 @@ function run() {
   const pkgEntry = rawFiles.find((f) => f.filename === SDK_PKG_PATH);
   let pkgDiff = null;
   if (shipped.length === 1 && shipped[0] === SDK_PKG_PATH && pkgEntry?.status === 'modified') {
-    pkgDiff = { basePkg: fetchResolvedPkg(REPO, prBaseSha), headPkg: fetchResolvedPkg(headRepo, headSha) };
+    const headOwner = headRepo.split('/')[0];
+    const mergeBaseSha = JSON.parse(gh(['api', `repos/${REPO}/compare/${prBaseSha}...${headOwner}:${headSha}`])).merge_base_commit.sha;
+    pkgDiff = { basePkg: fetchResolvedPkg(REPO, mergeBaseSha), headPkg: fetchResolvedPkg(headRepo, headSha) };
   }
   const decision = decideRelease({ headRef, files: changedPaths, changesetBumps, currentLabels, pkgDiff });
   const toRemove = currentLabels.filter((l) => l.startsWith('release:') && l !== decision.label);
