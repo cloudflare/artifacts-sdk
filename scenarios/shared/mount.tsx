@@ -1,4 +1,3 @@
-import '@fontsource-variable/inter';
 import './styles.css';
 import { StrictMode } from 'react';
 import type { ReactNode } from 'react';

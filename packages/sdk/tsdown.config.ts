@@ -14,12 +14,13 @@ export default defineConfig({
     'react/index': 'src/react/index.ts',
   },
   format: ['esm'],
+  fixedExtension: false,
   // No .d.ts maps: they point at src/, which the package does not ship, and
   // rolldown-plugin-dts 0.17 writes their mappings differently from build to build.
   dts: { sourcemap: false },
   clean: true,
   sourcemap: true,
-  external: ['react', 'effect'],
+  deps: { neverBundle: ['react', 'effect'] },
   plugins: [
     {
       // rolldown-plugin-dts 0.17 drops the .d.ts maps but leaves their
