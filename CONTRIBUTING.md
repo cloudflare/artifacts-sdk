@@ -70,7 +70,10 @@ Every pull request gets one `release:*` label (`release: major`, `release: minor
 `release: patch`, or `release: none`) set automatically from its changeset and changed
 files. Pull requests that change files shipped in `@cloudflare/artifacts` without a
 changeset fail the **Release label** check unless a maintainer adds `release: next`
-(for build or devDependency changes that ship in the next tarball without a changelog entry).
+(for build or config changes that ship in the next tarball without a changelog entry).
+Changes that only touch `devDependencies`, `scripts`, or `packageManager` in
+`packages/sdk/package.json` (including `catalog:` swaps with the same resolved range)
+get `release: none` automatically, even if a dev-tool bump moves tarball bytes.
 
 ## Releases
 
