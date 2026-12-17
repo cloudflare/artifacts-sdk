@@ -17,6 +17,8 @@ catalog:
   '@types/react': ^19.2.0
   typescript: ^5.9.2
   vitest: 5.1.2
+minimumReleaseAgeExclude:
+  - '@cloudflare/kumo@2.22.0'
 permissions:
   '@cloudflare/oxlint-config':
     skills: false

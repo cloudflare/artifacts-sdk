@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 import type { ReactNode } from "react";
 import { cn } from "@cloudflare/kumo";
 import { ArtifactsProvider, useArtifactsView } from "./artifacts-context";

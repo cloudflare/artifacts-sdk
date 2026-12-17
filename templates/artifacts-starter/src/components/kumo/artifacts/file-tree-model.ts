@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 /** Directory paths have no trailing slash. The root is the empty string. */
 export type FileTreeIndex = ReadonlyMap<
   string,

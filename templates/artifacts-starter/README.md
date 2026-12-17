@@ -46,8 +46,9 @@ reads: writes and token routes answer 405.
 
 ## Change it
 
-- `src/App.tsx`: the page. The block's source is copied into
-  `src/components/kumo/artifacts`; it is yours to edit.
+- `src/App.tsx`: the page. `kumo add Artifacts` from @cloudflare/kumo 2.22.0
+  installed the block's source into `src/components/kumo/artifacts`; it is
+  yours to edit.
 - `worker/index.ts`: the API. To let people create or delete repos, switch
   `handleArtifacts` to `createArtifactsHandler` with an `authorize` that
   checks who may write (the Explorer's Worker does), and pass the block's

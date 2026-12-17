@@ -417,8 +417,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       '@cloudflare/kumo':
-        specifier: ^2.21.0
-        version: 2.21.0(@date-fns/tz@1.5.0)(@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)
+        specifier: ^2.22.0
+        version: 2.22.0(@date-fns/tz@1.5.0)(@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)
       '@fontsource-variable/inter':
         specifier: ^5.3.0
         version: 5.3.1
@@ -672,8 +672,8 @@ packages:
       zod:
         optional: true
 
-  '@cloudflare/kumo@2.21.0':
-    resolution: {integrity: sha512-dX6p2s0uvcQ4KPTWxmjKtqQC0z3RXsNqtextScFHEWK8i/aB2JeUsln+OG32Ys02Bvqdzg5Fa2/ap7+axi/SYQ==}
+  '@cloudflare/kumo@2.22.0':
+    resolution: {integrity: sha512-l84On85v+ngZgNYOR/AlICihwmJjg96eCSgvOY3oHXM/NDMqdafHpY7RBub/bxE0oPECkgrEOXvv7LCus15yrw==}
     hasBin: true
     peerDependencies:
       '@phosphor-icons/react': ^2.1.10
@@ -3412,7 +3412,7 @@ snapshots:
       - '@types/react'
       - date-fns
 
-  '@cloudflare/kumo@2.21.0(@date-fns/tz@1.5.0)(@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)':
+  '@cloudflare/kumo@2.22.0(@date-fns/tz@1.5.0)(@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.6)':
     dependencies:
       '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@phosphor-icons/react': 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
