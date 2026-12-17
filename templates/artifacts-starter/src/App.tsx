@@ -1,7 +1,6 @@
 import { ArtifactsProvider, useArtifactsLoaders } from '@cloudflare/artifacts/react';
 import { CloudflareLogo, Text } from '@cloudflare/kumo';
-// Installed as `kumo add Artifacts` writes it, copied from the Artifacts block in
-// cloudflare/kumo PR #1050 (commit 1783c5d2) until @cloudflare/kumo publishes it.
+// Installed with `kumo add Artifacts` from @cloudflare/kumo 2.22.0.
 import { Artifacts } from './components/kumo/artifacts/artifacts';
 import { NAMESPACE } from './namespace';
 

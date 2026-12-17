@@ -12,7 +12,7 @@ allowBuilds:
   workerd: false
 minimumReleaseAgeExclude:
   - '@cloudflare/kumo@2.20.0'
-  - '@cloudflare/kumo@2.21.0'
+  - '@cloudflare/kumo@2.22.0'
 permissions:
   '@cloudflare/oxlint-config':
     skills: false

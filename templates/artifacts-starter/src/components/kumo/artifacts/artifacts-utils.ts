@@ -1,4 +1,3 @@
-// Copied from the Artifacts block in cloudflare/kumo PR #1050 (commit 1783c5d2), MIT, until @cloudflare/kumo publishes it.
 import type {
   ArtifactsCloneCommands,
   ArtifactsCloneInput,
@@ -385,7 +384,7 @@ export function defaultCloneCommands({
     ? shellQuote(
         `http.${origin}/.extraHeader=Authorization: Bearer ${token.plaintext}`,
       )
-    : `"http.${origin}/.extraHeader=Authorization: Bearer $ARTIFACTS_TOKEN"`;
+    : `${shellQuote(`http.${origin}/.extraHeader=Authorization: Bearer `)}"$ARTIFACTS_TOKEN"`;
   return { git: `git -c ${header} clone ${shellQuote(remote)}` };
 }
 
