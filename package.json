@@ -10,7 +10,7 @@
     "check": "pnpm check:name && pnpm build:sdk && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @cloudflare/artifacts check:pkg && pnpm --filter @cloudflare/artifacts check:packed",
     "lint": "oxlint . && oxlint -c scripts/oxlint-scenario-browser.json scenarios/apps scenarios/shared",
     "typecheck": "pnpm -r --filter './packages/*' --filter './examples/*' --filter './templates/*' typecheck",
-    "test": "pnpm --filter @cloudflare/artifacts test && pnpm --filter @examples/artifacts-explorer test && pnpm --filter artifacts-starter test && pnpm --filter @scenarios/artifacts-sdk test:unit",
+    "test": "pnpm --filter @cloudflare/artifacts test && pnpm --filter @examples/artifacts-explorer test && pnpm --filter artifacts-starter test && pnpm --filter @scenarios/artifacts-sdk test:unit && node --test .github/scripts/release-label.test.mjs",
     "test:dev": "pnpm --filter @cloudflare/artifacts test:dev",
     "check:name": "node scripts/check-package-name.mjs",
     "check:docs": "pnpm build:sdk && node scripts/check-doc-snippets.mjs",

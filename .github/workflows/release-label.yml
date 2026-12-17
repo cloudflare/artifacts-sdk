@@ -1,0 +1,41 @@
+name: Release Label
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: release-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-label:
+    name: Release label
+    if: >-
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled')
+      || startsWith(github.event.label.name, 'release:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Fetches the script from the trusted base branch (never the PR head) and reads PR
+      # files via the GitHub API only, so fork PRs get labelled without running PR code.
+      - name: Check changeset and sync release label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$REPO/contents/.github/scripts/release-label.mjs?ref=$BASE_SHA" \
+            > "$RUNNER_TEMP/release-label.mjs"
+          node "$RUNNER_TEMP/release-label.mjs"
