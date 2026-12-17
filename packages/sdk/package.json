@@ -1,6 +1,6 @@
 {
   "name": "@cloudflare/artifacts",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "TypeScript, Effect v4, and React SDK for building UI experiences on top of Cloudflare Artifacts, with a framework-free query store",
   "license": "Apache-2.0",
   "repository": {
