@@ -3,6 +3,7 @@
 #
 # Each push to main either opens or updates the Version Packages pull request (when
 # changesets are pending) or, after that pull request merges, publishes the new version.
+# A manual run (workflow_dispatch) on main does the same, for retrying a failed publish.
 # The jobs follow the Changesets guide for trusted publishing: only the publish job
 # can mint an npm token, and it publishes the tarball the pack job built and checked.
 name: Release
@@ -10,6 +11,7 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions: {}
 
