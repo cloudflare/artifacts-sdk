@@ -16,6 +16,8 @@ minimumReleaseAgeExclude:
 permissions:
   '@cloudflare/oxlint-config':
     skills: false
+  tsdown:
+    skills: false
 # examples/* and templates/* ask for the published SDK, so a copy deploys on its own; here they get this one.
 overrides:
   '@cloudflare/artifacts': 'workspace:*'
