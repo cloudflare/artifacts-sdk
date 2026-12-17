@@ -66,6 +66,12 @@ plain sentences about what changed for the user, and commit the `.changeset/*.md
 with your change. Internal-only changes (tests, examples, scenarios, tooling, docs that
 don't change behaviour) don't need one. See [.changeset/README.md](.changeset/README.md).
 
+Every pull request gets one `release:*` label (`release: major`, `release: minor`,
+`release: patch`, or `release: none`) set automatically from its changeset and changed
+files. Pull requests that change files shipped in `@cloudflare/artifacts` without a
+changeset fail the **Release label** check unless a maintainer adds `release: next`
+(for build or devDependency changes that ship in the next tarball without a changelog entry).
+
 ## Releases
 
 Maintainers release from GitHub Actions only (`.github/workflows/release.yml`):
