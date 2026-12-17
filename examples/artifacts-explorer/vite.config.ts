@@ -5,16 +5,6 @@ import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const vendorChunks = {
-  react: /node_modules\/(react|react-dom|scheduler)\//,
-  kumo: /node_modules\/(@cloudflare\/kumo|@base-ui|@phosphor-icons)\//,
-  pierre: /node_modules\/@pierre\/diffs\//,
-  'pierre-trees': /node_modules\/@pierre\/trees\//,
-  'pierre-highlights': /node_modules\/@pierre\/highlights\//,
-  'pierre-theme': /node_modules\/@pierre\/theme\//,
-  'shiki-engine': /node_modules\/@shikijs\/(engine-oniguruma|vscode-textmate)\//,
-} satisfies Record<string, RegExp>;
-
 /**
  * `src/*.local.ts` and `public/avatar.png` are gitignored files for trying
  * real names and photos in `vite dev`. A build from such a checkout would
@@ -40,21 +30,8 @@ export function localFilesStayLocal(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), localFilesStayLocal()],
   build: {
-    // Three third-party modules exceed 500 kB alone and cannot be split:
-    // @pierre/highlights (~860 kB, statically imported by @pierre/diffs) and the
-    // lazy Shiki cpp and emacs-lisp grammars (~790 kB, loaded only for those files).
-    chunkSizeWarningLimit: 900,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          for (const [name, pattern] of Object.entries(vendorChunks)) {
-            if (pattern.test(id)) {
-              return name;
-            }
-          }
-          return undefined;
-        },
-      },
-    },
+    // One app chunk holds React, Kumo and the Artifacts block (~1.2 MB, ~390 kB
+    // gzip). Kumo's Shiki grammars load lazily, per open file.
+    chunkSizeWarningLimit: 1300,
   },
 });

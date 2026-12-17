@@ -1,8 +1,6 @@
-import type { ArtifactDiffFile, ArtifactFileResult } from '@cloudflare/artifacts';
-import type { GitStatus } from '@pierre/trees';
+import type { ArtifactFileResult } from '@cloudflare/artifacts';
 
 export type ConnectionMode = 'mock' | 'proxy';
-export type DiffStyle = 'split' | 'unified';
 
 /** Artifacts Git remotes: `https://<account>.artifacts.cloudflare.net/git/<ns>/<repo>.git` (docs/artifacts-api.md). */
 const ARTIFACTS_REMOTE_RE = /^https:\/\/[a-z0-9-]+\.artifacts\.cloudflare\.net\/git\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\.git$/;
@@ -69,10 +67,6 @@ export function bodyOf(message: string): string {
   return message.split('\n').slice(1).join('\n').trim();
 }
 
-export function mapDiffStatusToGitStatus(status: ArtifactDiffFile['status']): GitStatus {
-  return status === 'added' || status === 'deleted' || status === 'renamed' ? status : 'modified';
-}
-
 export function downloadFile(file: ArtifactFileResult) {
   const blob = new Blob([file.file.contents], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -97,30 +91,3 @@ export function pickOption<const T extends string>(options: ReadonlyArray<T>, va
 
 /** Repo names Artifacts accepts (same rule as the SDK's proxy handler). */
 export const REPO_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-
-/** Stands in for the page when resolving a README's image URL: a URL that keeps it was relative. */
-const RELATIVE_BASE = 'https://relative.invalid';
-
-/**
- * How the README preview shows an image from an untrusted repo file. Only an
- * inline `data:` raster image renders: a remote one would tell its host who
- * read the README, and a relative one would make a credentialed request to
- * this app (`/cdn-cgi/access/logout`). A remote image becomes a link to it; a
- * relative one, which would not point at the repo's file anyway, shows its alt
- * text.
- */
-export function markdownImage(src: string): { kind: 'inline'; src: string } | { kind: 'link'; href: string } | { kind: 'text' } {
-  let url: URL;
-  try {
-    url = new URL(src, RELATIVE_BASE);
-  } catch {
-    return { kind: 'text' };
-  }
-  if (url.protocol === 'data:' && /^data:image\/(png|gif|jpeg|webp)[;,]/i.test(src.trim())) {
-    return { kind: 'inline', src };
-  }
-  if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== RELATIVE_BASE) {
-    return { kind: 'link', href: url.href };
-  }
-  return { kind: 'text' };
-}

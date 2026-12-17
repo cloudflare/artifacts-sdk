@@ -11,7 +11,6 @@ allowBuilds:
   # hardlinks the binary over the JS shim and checks --version, so skipping it is safe.
   workerd: false
 minimumReleaseAgeExclude:
-  - '@cloudflare/kumo@2.20.0'
   - '@cloudflare/kumo@2.22.0'
 permissions:
   '@cloudflare/oxlint-config':

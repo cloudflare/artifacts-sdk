@@ -6,7 +6,7 @@ import type { ChromeProps } from './Chrome';
 import { href } from './routes';
 import type { Route } from './routes';
 
-const INSTALL_CMD = 'pnpm add @cloudflare/artifacts @cloudflare/kumo @pierre/diffs @pierre/trees';
+const INSTALL_CMD = 'pnpm add @cloudflare/artifacts @cloudflare/kumo && npx kumo add Artifacts';
 
 const WIRING_SNIPPET = `import { createArtifactsClient } from '@cloudflare/artifacts';
 import { ArtifactsProvider } from '@cloudflare/artifacts/react';
@@ -16,7 +16,7 @@ const client = createArtifactsClient({ mode: 'proxy', baseUrl: '/api/artifacts' 
 export function App() {
   return (
     <ArtifactsProvider client={client}>
-      {/* Browse trees with @pierre/trees, render code and diffs with @pierre/diffs */}
+      {/* Browse files, code and diffs with the Kumo Artifacts block */}
     </ArtifactsProvider>
   );
 }`;
@@ -34,7 +34,7 @@ const ENTRYPOINTS: ReadonlyArray<{ to: Route; label: string; description: string
 const TEST_STEPS = [
   'Open Code and press / to search the file tree. Esc closes it.',
   'Drag across line numbers in a file, then click "Add to agent context".',
-  'Open a commit from Diffs, flip Split and Unified, and click a file in the sidebar to focus it.',
+  'Open a commit from Diffs, switch Split and Unified under Diff options, and click a file in the sidebar to focus it.',
   'In Settings, create a read or write token (the clone command fills in), revoke it, or fork the repository.',
 ] as const;
 
@@ -62,10 +62,9 @@ export function OverviewPage({ chrome }: { chrome: ChromeProps }) {
             <h1 className="m-0 text-2xl font-semibold text-kumo-default">Artifacts Explorer</h1>
             <p className="mt-2 mb-0 text-sm leading-relaxed text-kumo-subtle">
               A reference repository viewer for Cloudflare Artifacts, built with{' '}
-              <code className="font-mono text-kumo-default">@cloudflare/artifacts</code>,{' '}
-              <code className="font-mono text-kumo-default">@cloudflare/kumo</code>,{' '}
-              <code className="font-mono text-kumo-default">@pierre/trees</code> and{' '}
-              <code className="font-mono text-kumo-default">@pierre/diffs</code>. Use it to build agent dashboards, code browsers for generated apps, or Git portals,
+              <code className="font-mono text-kumo-default">@cloudflare/artifacts</code> and{' '}
+              <code className="font-mono text-kumo-default">@cloudflare/kumo</code>, with the file tree, code, diff and Markdown views of
+              the Kumo Artifacts block. Use it to build agent dashboards, code browsers for generated apps, or Git portals,
               without sending Cloudflare API credentials to the browser.
             </p>
           </div>

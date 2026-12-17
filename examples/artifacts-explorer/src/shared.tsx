@@ -1,24 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { MultiFileDiff } from '@pierre/diffs/react';
-import { Badge, Banner, Button, CloudflareLogo, Collapsible, Empty, LayerCard, Loader, Select } from '@cloudflare/kumo';
+import { Badge, Banner, Button, CloudflareLogo, Collapsible, LayerCard, Loader, Select } from '@cloudflare/kumo';
 import {
   ArrowsClockwiseIcon,
   CheckCircleIcon,
   FlaskIcon,
   GitBranchIcon,
-  GitDiffIcon,
   RobotIcon,
   SparkleIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
-import type { ArtifactDiffFile, ArtifactRefs } from '@cloudflare/artifacts';
+import type { ArtifactRefs } from '@cloudflare/artifacts';
 import type { UseAgentContextTrayResult } from '@cloudflare/artifacts/react';
 import { isTypingTarget } from './lib';
 import { identityOf } from './people';
 import type { AgentIcon, CommitIdentity } from './people';
-import type { DiffStyle } from './lib';
-import { PIERRE_STYLE_DARK, PIERRE_STYLE_LIGHT, PIERRE_THEME, PIERRE_UNSAFE_CSS_DARK, PIERRE_UNSAFE_CSS_LIGHT } from './pierreTheme';
 
 const AGENT_ICONS: Record<AgentIcon, ReactNode> = {
   cloudflare: <CloudflareLogo variant="glyph" className="w-[70%]" />,
@@ -97,18 +93,6 @@ export function DemoNotice({ className }: { className?: string }) {
       className={className}
     />
   );
-}
-
-export function pierreOptions(dark: boolean) {
-  return {
-    theme: PIERRE_THEME,
-    themeType: dark ? ('dark' as const) : ('light' as const),
-    unsafeCSS: dark ? PIERRE_UNSAFE_CSS_DARK : PIERRE_UNSAFE_CSS_LIGHT,
-  };
-}
-
-export function pierreStyle(dark: boolean) {
-  return dark ? PIERRE_STYLE_DARK : PIERRE_STYLE_LIGHT;
 }
 
 /** Loading and error states shared by every query-driven pane. */
@@ -208,83 +192,6 @@ export function RefSelect({
         </Select.Option>
       ))}
     </Select>
-  );
-}
-
-const STATUS_DOT: Record<ArtifactDiffFile['status'], string> = {
-  added: 'bg-kumo-success',
-  deleted: 'bg-kumo-danger',
-  modified: 'bg-kumo-warning',
-  renamed: 'bg-kumo-info',
-};
-
-export function DiffFileList({
-  files,
-  omittedFiles = 0,
-  dark,
-  diffStyle,
-}: {
-  files: ReadonlyArray<ArtifactDiffFile>;
-  /** Changed files the diff left out (`ArtifactCommitDiff.omittedFiles`). */
-  omittedFiles?: number;
-  dark: boolean;
-  diffStyle: DiffStyle;
-}) {
-  if (files.length === 0 && omittedFiles === 0) {
-    return (
-      <div className="py-16">
-        <Empty icon={<GitDiffIcon size={40} />} title="No changed files" description="This revision has no file changes." />
-      </div>
-    );
-  }
-  return (
-    <div className="divide-y divide-kumo-hairline">
-      {omittedFiles > 0 && (
-        <div className="p-3">
-          <Banner variant="default">
-            {omittedFiles.toLocaleString()} more changed {omittedFiles === 1 ? 'file is' : 'files are'} not shown. Clone the
-            repository to see the full diff.
-          </Banner>
-        </div>
-      )}
-      {files.map((file) => (
-        <section key={file.path} id={`diff-${file.path}`} className="min-w-0">
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-4 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className={`inline-block size-1.5 shrink-0 rounded-full ${STATUS_DOT[file.status]}`} aria-label={file.status} />
-              <code className="truncate font-mono text-xs font-medium text-kumo-default">
-                {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-              </code>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
-              <span className="text-kumo-success">+{file.additions}</span>
-              <span className="text-kumo-danger">-{file.deletions}</span>
-            </div>
-          </div>
-          {file.kind === 'binary' ? (
-            <div className="px-4 py-6 text-xs text-kumo-subtle">Binary file changed.</div>
-          ) : file.kind === 'too_large' ? (
-            <div className="px-4 py-6 text-xs text-kumo-subtle">This file is too large to show here.</div>
-          ) : (
-            <div style={pierreStyle(dark)}>
-              <MultiFileDiff
-                oldFile={file.oldFile}
-                newFile={file.newFile}
-                disableWorkerPool
-                options={{
-                  disableFileHeader: true,
-                  diffStyle,
-                  diffIndicators: 'bars',
-                  enableLineSelection: true,
-                  hunkSeparators: 'line-info',
-                  ...pierreOptions(dark),
-                }}
-              />
-            </div>
-          )}
-        </section>
-      ))}
-    </div>
   );
 }
 

@@ -1,33 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import type { FileTree as FileTreeModel, GitStatusEntry } from '@pierre/trees';
-import { useFileTreeSearch } from '@pierre/trees/react';
-import { Button, Link, Tabs } from '@cloudflare/kumo';
-import { ArrowLeftIcon, FolderOpenIcon, MagnifyingGlassIcon, XIcon } from '@phosphor-icons/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
+import { Button, Empty, Link } from '@cloudflare/kumo';
+import { ArrowLeftIcon, FolderOpenIcon, GitDiffIcon, MagnifyingGlassIcon, XIcon } from '@phosphor-icons/react';
 import type { ArtifactCommit, ArtifactDiffFile } from '@cloudflare/artifacts';
 import { useCommitDiff, useCompareBranches, useRefs } from '@cloudflare/artifacts/react';
-import { ArtifactFileTree } from './ArtifactFileTree';
-import { bodyOf, formatRelative, mapDiffStatusToGitStatus, pickOption, subjectOf } from './lib';
-import type { DiffStyle } from './lib';
+import { ArtifactFileTree, useTreeSearch } from './ArtifactFileTree';
+import type { ArtifactFileTreeHandle } from './ArtifactFileTree';
+import { ArtifactsDiffList } from './components/kumo/artifacts/artifacts-diff';
+import type { ArtifactsDiffMode } from './components/kumo/artifacts/artifacts-types';
+import { bodyOf, formatRelative, subjectOf } from './lib';
 import { href, navigate } from './routes';
 import type { Route } from './routes';
-import { AuthorLabel, DiffFileList, QueryState, RefSelect, useSlashToSearch } from './shared';
+import { AuthorLabel, QueryState, RefSelect, useSlashToSearch } from './shared';
 
 type DiffRoute = Extract<Route, { page: 'commit' } | { page: 'compare' }>;
 
 /** Sidebar title that gives way to a search field growing from the right. */
-function SearchableTitle({ label, model, extra }: { label: string; model: FileTreeModel; extra?: ReactNode }) {
-  const { isOpen, value, open, close, setValue, focusNextMatch, focusPreviousMatch } = useFileTreeSearch(model);
+function SearchableTitle({
+  label,
+  search,
+  tree,
+  onPick,
+  extra,
+}: {
+  label: string;
+  search: ReturnType<typeof useTreeSearch>;
+  tree: RefObject<ArtifactFileTreeHandle | null>;
+  onPick: (path: string) => void;
+  extra?: ReactNode;
+}) {
+  const { isOpen, value, open: openSearch, close: closeSearch, setValue } = search;
   const inputRef = useRef<HTMLInputElement>(null);
-  const openSearch = useCallback(() => open(''), [open]);
   useSlashToSearch(openSearch);
   useEffect(() => {
     if (isOpen) {inputRef.current?.focus();}
   }, [isOpen]);
-  const closeSearch = () => {
-    setValue('');
-    close();
-  };
   return (
     <div className="relative flex h-10 shrink-0 items-center px-3">
       <div
@@ -65,12 +72,13 @@ function SearchableTitle({ label, model, extra }: { label: string; model: FileTr
               if (e.key === 'Escape') {
                 e.preventDefault();
                 closeSearch();
-              } else if (e.key === 'ArrowDown') {
+              } else if (e.key === 'Enter') {
                 e.preventDefault();
-                focusNextMatch();
-              } else if (e.key === 'ArrowUp') {
+                const best = tree.current?.bestMatch();
+                if (best) {onPick(best);}
+              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
-                focusPreviousMatch();
+                tree.current?.focusMatch(e.key === 'ArrowDown' ? 'first' : 'last');
               }
             }}
             className={`min-w-0 bg-transparent text-xs text-kumo-default outline-none transition-opacity duration-150 placeholder:text-kumo-subtle motion-reduce:transition-none ${
@@ -102,7 +110,6 @@ function ChangedFilesSidebar({
   onSelect,
   stats,
   commitCount,
-  dark,
   isLoading,
   error,
 }: {
@@ -113,17 +120,13 @@ function ChangedFilesSidebar({
   stats: { filesChanged: number; additions: number; deletions: number } | undefined;
   /** Commits on the compare branch since it left base; a single commit's page leaves it out. */
   commitCount?: number;
-  dark: boolean;
   isLoading: boolean;
   error: Error | null;
 }) {
-  const [model, setModel] = useState<FileTreeModel | null>(null);
-  const onModelReady = useCallback((m: FileTreeModel | null) => setModel(m), []);
+  const search = useTreeSearch();
+  const tree = useRef<ArtifactFileTreeHandle>(null);
   const paths = useMemo(() => files.map((f) => f.path), [files]);
-  const gitStatus = useMemo<ReadonlyArray<GitStatusEntry>>(
-    () => files.map((f) => ({ path: f.path, status: mapDiffStatusToGitStatus(f.status) })),
-    [files]
-  );
+  const byPath = useMemo(() => new Map(files.map((f) => [f.path, f])), [files]);
   const label = `Changed (${omittedFiles > 0 ? `${files.length}+${omittedFiles}` : files.length})`;
   const all = selected ? (
     <Button variant="ghost" size="xs" onClick={() => onSelect(undefined)}>
@@ -132,25 +135,30 @@ function ChangedFilesSidebar({
   ) : undefined;
   return (
     <aside className="hidden w-[272px] shrink-0 flex-col border-r border-kumo-hairline bg-kumo-base md:flex">
-      {model ? (
-        <SearchableTitle label={label} model={model} extra={all} />
-      ) : (
-        <div className="flex h-10 shrink-0 items-center gap-1.5 px-4">
-          <span className="text-[11px] font-semibold tracking-wider text-kumo-subtle uppercase">{label}</span>
-          {all}
-        </div>
-      )}
+      <SearchableTitle label={label} search={search} tree={tree} onPick={onSelect} extra={all} />
       <div className="min-h-0 flex-1">
         {isLoading || error ? (
           <QueryState isLoading={isLoading} error={error} />
         ) : (
           <ArtifactFileTree
+            ref={tree}
+            aria-label="Changed files"
             paths={paths}
-            gitStatus={gitStatus}
+            query={search.isOpen ? search.value : ''}
             selectedPath={selected ?? null}
-            dark={dark}
-            onSelectPath={onSelect}
-            onModelReady={onModelReady}
+            onSelect={onSelect}
+            renderTrailing={(path) => {
+              const file = byPath.get(path);
+              return (
+                file && (
+                  // The block's changed-files tree shows the same counts.
+                  <span className="font-mono text-xs tabular-nums">
+                    <span className="text-kumo-success">+{file.additions}</span>{' '}
+                    <span className="text-kumo-danger">-{file.deletions}</span>
+                  </span>
+                )
+              );
+            }}
           />
         )}
       </div>
@@ -200,10 +208,10 @@ function CommitSummary({ commit, parent, namespace, repo }: { commit: ArtifactCo
   );
 }
 
-export function DiffPage({ route, dark }: { route: DiffRoute; dark: boolean }) {
+export function DiffPage({ route }: { route: DiffRoute }) {
   const { namespace, repo } = route;
   const isCompare = route.page === 'compare';
-  const [diffStyle, setDiffStyle] = useState<DiffStyle>('split');
+  const [diffMode, setDiffMode] = useState<ArtifactsDiffMode>('split');
   const refs = useRefs({ namespace, repo, enabled: isCompare });
   // Compare defaults to the first other branch against the default branch.
   const defaultBranch = refs.data?.defaultBranch ?? undefined;
@@ -244,7 +252,6 @@ export function DiffPage({ route, dark }: { route: DiffRoute; dark: boolean }) {
         onSelect={selectFile}
         stats={query.data?.stats}
         commitCount={aheadBy}
-        dark={dark}
         isLoading={query.isLoading}
         error={query.error}
       />
@@ -283,28 +290,16 @@ export function DiffPage({ route, dark }: { route: DiffRoute; dark: boolean }) {
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {route.page === 'commit' && (
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<FolderOpenIcon />}
-                onClick={() => navigate({ page: 'code', namespace, repo, ref: route.hash })}
-              >
-                Browse files
-              </Button>
-            )}
-            <Tabs
-              variant="segmented"
+          {route.page === 'commit' && (
+            <Button
               size="sm"
-              value={diffStyle}
-              onValueChange={(v) => setDiffStyle(pickOption(['split', 'unified'], v, 'split'))}
-              tabs={[
-                { value: 'split', label: 'Split' },
-                { value: 'unified', label: 'Unified' },
-              ]}
-            />
-          </div>
+              variant="secondary"
+              icon={<FolderOpenIcon />}
+              onClick={() => navigate({ page: 'code', namespace, repo, ref: route.hash })}
+            >
+              Browse files
+            </Button>
+          )}
         </div>
         {route.page === 'commit' && commitDiff.data && (
           <CommitSummary commit={commitDiff.data.commit} parent={commitDiff.data.parent} namespace={namespace} repo={repo} />
@@ -314,8 +309,22 @@ export function DiffPage({ route, dark }: { route: DiffRoute; dark: boolean }) {
             <p className="p-6 text-sm text-kumo-subtle">Pick two different branches to compare.</p>
           ) : !query.data ? (
             <QueryState isLoading={query.isLoading || refs.isLoading} error={query.error ?? refs.error} />
+          ) : visible.length === 0 && query.data.omittedFiles === 0 ? (
+            <div className="py-16">
+              <Empty icon={<GitDiffIcon size={40} />} title="No changed files" description="This revision has no file changes." />
+            </div>
           ) : (
-            <DiffFileList files={visible} omittedFiles={route.file ? 0 : query.data.omittedFiles} dark={dark} diffStyle={diffStyle} />
+            // The block's diff list: Unified/Split and Expand all are in its Diff options menu.
+            // A file picked in the sidebar shows alone, opened.
+            <ArtifactsDiffList
+              files={visible}
+              mode={diffMode}
+              onModeChange={setDiffMode}
+              stats={route.file ? undefined : query.data.stats}
+              truncated={!route.file && query.data.omittedFiles > 0}
+              omittedFiles={route.file ? 0 : query.data.omittedFiles}
+              jumpToPath={route.file}
+            />
           )}
         </div>
       </main>

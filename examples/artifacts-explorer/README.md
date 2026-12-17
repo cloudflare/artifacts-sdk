@@ -40,6 +40,15 @@ To try real names and photos locally, create `src/mock-people.local.ts`
 The avatar at the top right reads `public/avatar.png`, which is gitignored too;
 without it, it shows initials.
 
+## The Kumo Artifacts block
+
+The file tree, code view, diffs and Markdown preview come from the Kumo
+Artifacts block, installed into `src/components/kumo/artifacts/` with
+`kumo add Artifacts` from @cloudflare/kumo 2.22.0. The Explorer uses those
+parts on its own pages instead of the block's whole `<Artifacts>` view. The
+files are yours to edit; the one local change exports `MarkdownContent` from
+`artifacts-previews.tsx`, so Markdown renders outside `<Artifacts>`.
+
 ## Templates
 
 The repository list offers **Start from a template**. The list is this
