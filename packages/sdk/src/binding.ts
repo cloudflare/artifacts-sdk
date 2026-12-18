@@ -2,7 +2,7 @@ import { createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
 import type { ArtifactsError } from './errors.js';
 import { LIST_REFS_PAGE_SIZE, REFS_TOKEN_TTL_SECONDS, createRefsReader } from './refs.js';
-import type { RefsPage } from './refs.js';
+import type { RefsPage, RefsPolicy } from './refs.js';
 import {
   LIST_MAX_LIMIT,
   LIST_SCAN_MAX_REPOS,
@@ -123,7 +123,7 @@ export interface ArtifactsWorkerBinding {
   delete(name: string): Promise<boolean>;
 }
 
-export interface BindingTransportOptions {
+export interface BindingTransportOptions extends RefsPolicy {
   /**
    * Bindings keyed by the namespace each one is bound to, as in the Worker's
    * config: `{ 'acme-agents': env.ARTIFACTS }`.
@@ -330,7 +330,7 @@ export function pageOfTokens(tokens: Array<ArtifactToken>, req: TransportRequest
  * capped at 5,000 repos (413 past the cap).
  */
 export function createBindingTransport(options: BindingTransportOptions): ArtifactsTransport {
-  assertKnownOptions('createBindingTransport', options, ['namespaces', 'fetch']);
+  assertKnownOptions('createBindingTransport', options, ['namespaces', 'fetch', 'refsFallback']);
   function bindingFor(namespace: string): ArtifactsWorkerBinding {
     // Own keys only: a namespace named `constructor` is not a binding.
     const binding = Object.hasOwn(options.namespaces, namespace) ? options.namespaces[namespace] : undefined;
@@ -341,6 +341,7 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
   }
 
   const readRefs = createRefsReader({
+    refsFallback: options.refsFallback,
     listPage: (namespace, name, cursor) =>
       withRepo(bindingFor(namespace), name, async (repo): Promise<RefsPage | null> => {
         // The local simulator's repo is a plain object without it.

@@ -188,6 +188,19 @@ interface RefsCredentials {
   expiresAt: number;
 }
 
+export interface RefsPolicy {
+  /** 'none' requires native refs and prevents Git read-token creation. Defaults to 'git'. */
+  refsFallback?: 'none' | 'git';
+}
+
+export function refsFallbackOf(policy: RefsPolicy): 'none' | 'git' {
+  const { refsFallback = 'git' } = policy;
+  if (refsFallback !== 'git' && refsFallback !== 'none') {
+    throw new TypeError("refsFallback must be 'git' or 'none'");
+  }
+  return refsFallback;
+}
+
 /**
  * `refs()` for a server transport. It pages through Artifacts' ref list
  * (`listPage`, no token), deciding on every call. Where a page answers `null`
@@ -196,13 +209,14 @@ interface RefsCredentials {
  * token per repo is reused until 20 s before it expires, then left to
  * expire, and a reused token git refuses is replaced once.
  */
-export function createRefsReader(options: {
+export function createRefsReader(options: RefsPolicy & {
   /** One page of the ref list, or `null` when Artifacts has no ref list to page. Other errors fail the read. */
   listPage: (namespace: string, repo: string, cursor: string | undefined, signal?: AbortSignal) => Promise<RefsPage | null>;
   /** A read token and the git remote, for `info/refs`. */
   mint: (namespace: string, repo: string) => Promise<{ remote: string; token: string; expiresAt: string }>;
   fetch?: typeof fetch;
 }): (namespace: string, repo: string, signal?: AbortSignal) => Promise<ArtifactRefs> {
+  const fallback = refsFallbackOf(options);
   const { listPage, mint, fetch: fetchImpl } = options;
   const live = new Map<string, { credentials: Promise<RefsCredentials>; expiresAt: number }>();
   const credentialsFor = (namespace: string, repo: string, reuse: boolean) => {
@@ -242,6 +256,10 @@ export function createRefsReader(options: {
     if (listed) {
       return listed;
     }
+    if (fallback === 'none') {
+      throw createArtifactsError('Native ref listing unavailable and Git fallback disabled', 503);
+    }
+    if (signal?.aborted) {throw abortErrorFor(signal);}
     const first = credentialsFor(namespace, repo, true);
     const { remote, token } = await first.credentials;
     try {

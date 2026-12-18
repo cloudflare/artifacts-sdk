@@ -85,6 +85,12 @@ export default {
 
 - **Read-only**: answers `GET` and `HEAD` reads only. Any write or token route
   gets a 405 that says so.
+- **Native refs only**. Set `refsFallback: 'none'` to require native ref
+  listing. If the upstream cannot list refs, the read fails with 503.
+  The default `'git'` may mint a short-lived read token to fetch Git
+  `info/refs`, even for an incoming GET. This option works on both
+  handlers with built-in upstreams and on both server transports. When
+  supplying a custom transport, set its policy where you create it.
 - **Optional `authorize`**: `authorize` is optional on `handleArtifacts` (it
   stays required on `createArtifactsHandler`). Pass `authorize` and
   `filterRepos` whenever access is checked inside the route rather than in
