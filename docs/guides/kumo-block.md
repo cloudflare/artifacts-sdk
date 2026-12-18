@@ -57,6 +57,10 @@ export function App({ user }: { user: { id: string } }) {
   provider's `namespace`. If neither is set (`namespace=""` counts as unset),
   the call rejects with a 400 error rather than falling back to a default
   binding.
+- **Partial results**. If some namespaces fail, `repos` and `searchRepos`
+  return `partial: true` with the available rows. Hide totals and empty
+  messages and retry without a cursor. All namespaces failing rejects the
+  call. Update copied Kumo blocks to render the retry notice.
 - **File list in one request**: `paths` asks the Worker for the whole list
   in one request, after the ref lookup every loader makes. `handleArtifacts`
   lists the tree next to the binding, 1,000 entries a read, and keeps each

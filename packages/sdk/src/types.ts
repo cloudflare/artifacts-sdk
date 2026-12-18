@@ -675,6 +675,8 @@ export interface PaginatedResult<T> {
   readonly cursor?: string;
   readonly hasMore: boolean;
   readonly totalCount?: number;
+  /** Some namespaces could not be read. Retry from the first page. */
+  readonly partial?: boolean;
 }
 
 export interface CloudflareEnvelopeError {
