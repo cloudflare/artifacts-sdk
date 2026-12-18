@@ -447,7 +447,7 @@ export class ArtifactsClient {
     return run(this.effect.revokeToken(namespace, repo, tokenId), options, 'revokeToken');
   }
 
-  /** A file at `ref` and `path`, ready for `@pierre/diffs` `<File>`: contents, `isBinary`, `size` and `lineCount`. Pass `blobHash` from the tree to skip the path lookup. */
+  /** A file at `ref` and `path`: `file` (a File-like object with `name` and `contents`), `isBinary`, `size` and `lineCount`. Pass `blobHash` from the tree to skip the path lookup. */
   getFile(
     namespace: string,
     repo: string,
@@ -490,7 +490,7 @@ export class ArtifactsClient {
     return run(this.effect.listFilePaths(namespace, repo, target, limits), call, 'listFilePaths');
   }
 
-  /** What one commit changed, against its first parent, with patches for `@pierre/diffs`. On a shallow import's oldest commit `parentMissing` is true and every file shows as added. */
+  /** What one commit changed, against its first parent, with a unified patch and both sides' contents for each file. On a shallow import's oldest commit `parentMissing` is true and every file shows as added. */
   getCommitDiff(
     namespace: string,
     repo: string,

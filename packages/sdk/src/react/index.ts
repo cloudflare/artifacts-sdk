@@ -785,11 +785,11 @@ export function useFilePaths(args: TreeArgs & FileTreeOptions): QueryState<Reado
 const DEFAULT_USE_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
- * A file at `ref` and `path`, ready for `@pierre/diffs` `<File>`. Pass
- * `'HEAD'` or `''` as `ref` for the default branch; with `blobHash` the blob
- * is read by hash and `ref` may be left out. `maxBytes` defaults to 4 MiB
- * (bigger files return a 413 error instead of being read whole); pass a
- * bigger number to opt out. Fetches while `enabled` is true or left out.
+ * A file at `ref` and `path`; `file` is a File-like object with `name` and
+ * `contents`. Pass `'HEAD'` or `''` as `ref` for the default branch; with
+ * `blobHash` the blob is read by hash and `ref` may be left out. `maxBytes`
+ * defaults to 4 MiB (bigger files return a 413 error instead of being read
+ * whole); pass a bigger number to opt out. Fetches while `enabled` is true or left out.
  */
 export function useFile(
   args: HookScope & { repo: string | undefined; ref: string | undefined; path: string | undefined; blobHash?: string; maxBytes?: number }
@@ -822,7 +822,7 @@ export function useFile(
 }
 
 /**
- * What one commit (`hash`) changed, with patches for `@pierre/diffs`. Check
+ * What one commit (`hash`) changed, with a unified patch per file. Check
  * `file.kind` and `truncated`; see `DiffOptions` for the limits. Fetches
  * while `enabled` is true or left out.
  */
@@ -1088,8 +1088,8 @@ export interface UseCodeSelectionResult {
 }
 
 /**
- * Headless hook that turns a line-range selection (such as `@pierre/diffs`
- * `onLineSelected`) into a structured `ArtifactCodeSelection` for agent context.
+ * Headless hook that turns a line-range selection (from any code viewer) into
+ * a structured `ArtifactCodeSelection` for agent context.
  */
 export function useCodeSelection(params: {
   /** Defaults to `<ArtifactsProvider namespace>`. With neither, `selection` stays `null`. */

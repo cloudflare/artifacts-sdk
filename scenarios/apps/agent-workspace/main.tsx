@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
-import { File } from '@pierre/diffs/react';
+import { useMemo, useRef, useState } from 'react';
 import { Badge, Button, Surface, Text } from '@cloudflare/kumo';
 import { PaperPlaneRightIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
 import type { ArtifactTreeNode } from '@cloudflare/artifacts';
+import type { LineRange } from '@cloudflare/artifacts/react';
 import {
   ArtifactsProvider,
   useAgentContextTray,
@@ -14,13 +14,55 @@ import {
 import { createScenarioClient } from '../../shared/client';
 import { mount } from '../../shared/mount';
 import { QueryGate } from '../../shared/QueryGate';
-import { PIERRE_STYLE_LIGHT, PIERRE_THEME, PIERRE_UNSAFE_CSS_LIGHT } from '../../shared/pierreTheme';
 
 const NAMESPACE = 'tenant-a';
 const REPO = 'storefront';
 
 function flattenFiles(nodes: ReadonlyArray<ArtifactTreeNode>): Array<ArtifactTreeNode> {
   return nodes.flatMap((node) => (node.type === 'tree' ? flattenFiles(node.children ?? []) : [node]));
+}
+
+/** Plain numbered lines; click a line number to select it, shift-click to extend. */
+function SelectableCode({
+  contents,
+  range,
+  onRange,
+}: {
+  contents: string;
+  range: LineRange | null;
+  onRange: (range: LineRange) => void;
+}) {
+  const anchor = useRef<number | null>(null);
+  const lines = contents.replace(/\n$/, '').split('\n');
+  return (
+    <table className="min-w-full border-collapse font-mono text-xs leading-5">
+      <tbody>
+        {lines.map((line, index) => {
+          const n = index + 1;
+          const selected = range !== null && n >= range.start && n <= range.end;
+          return (
+            <tr key={n} data-line={n} className={selected ? 'bg-kumo-tint' : undefined}>
+              <td className="w-px pr-3 pl-3 text-right align-top">
+                <button
+                  type="button"
+                  aria-label={`Line ${n}`}
+                  className="cursor-pointer text-kumo-subtle"
+                  onClick={(event) => {
+                    const from = event.shiftKey && anchor.current !== null ? anchor.current : n;
+                    anchor.current = from;
+                    onRange({ start: Math.min(from, n), end: Math.max(from, n) });
+                  }}
+                >
+                  {n}
+                </button>
+              </td>
+              <td className="pr-4 align-top whitespace-pre">{line}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
 }
 
 function ContextTray({
@@ -132,24 +174,10 @@ function Workspace() {
             </>
           )}
         </div>
-        <Surface
-          className="min-w-0 overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
-          style={PIERRE_STYLE_LIGHT}
-        >
+        <Surface className="min-w-0 overflow-auto rounded-lg border border-kumo-hairline bg-kumo-base py-2">
           <QueryGate query={file}>
             {file.data && (
-              <File
-                file={file.data.file}
-                selectedLines={selection.range}
-                disableWorkerPool
-                options={{
-                  enableLineSelection: true,
-                  onLineSelected: selection.setRange,
-                  theme: PIERRE_THEME,
-                  themeType: 'light',
-                  unsafeCSS: PIERRE_UNSAFE_CSS_LIGHT,
-                }}
-              />
+              <SelectableCode contents={file.data.file.contents} range={selection.range} onRange={selection.setRange} />
             )}
           </QueryGate>
         </Surface>

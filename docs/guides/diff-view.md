@@ -1,13 +1,24 @@
 # Build a diff view
 
-Show one commit, or a pull-request style branch compare, with `@pierre/diffs`.
+Show one commit, or a pull-request style branch compare. The Kumo Artifacts
+block draws them for you; the data itself is plain unified patches, so any
+diff renderer can use it.
 
 ## Before you begin
 
 - The [quickstart](../quickstart.md) running.
-- `pnpm add @pierre/diffs`.
+- The Kumo Artifacts block, installed with `npx kumo add Artifacts` into
+  `src/components/kumo/artifacts/`. See
+  [Use with the Kumo Artifacts block](kumo-block.md).
 
-## 1. Pick what to diff
+## 1. In the full browser
+
+`<Artifacts {...useArtifactsLoaders()} />` already shows diffs: open a commit
+in its history to see what it changed, or use its Compare tab to compare two
+branches. It reads them through the `commitDiff` and `compare` loaders
+([step 6](#6-from-the-loaders)), so there is nothing else to set up.
+
+## 2. Pick what to diff
 
 | You want | Hook | Compares |
 |---|---|---|
@@ -24,11 +35,16 @@ real default branch). Get them from `useRefs`, never from
 `repo.default_branch` (it may not match the repo's git `HEAD`; see
 [artifacts-api.md](../artifacts-api.md)).
 
-## 2. Render the files
+## 3. Show the diff on your own page
+
+The installed block's `artifacts-diff.tsx` exports `ArtifactsDiffList`: every
+changed file with its `+` / `−` counts, totals, a Unified / Split switch, and
+Collapse all / Expand all. It works outside `<Artifacts>`, so pass it the
+`files` of a diff hook or loader as they are:
 
 ```tsx
-import { MultiFileDiff } from '@pierre/diffs/react';
 import { useCompareBranches, useRefs } from '@cloudflare/artifacts/react';
+import { ArtifactsDiffList } from './components/kumo/artifacts/artifacts-diff';
 
 function PullRequest({ head }: { head: string }) {
   const refs = useRefs({ namespace: 'acme-agents', repo: 'agent-checkout-app' });
@@ -44,38 +60,45 @@ function PullRequest({ head }: { head: string }) {
 
   return (
     <>
-      <p>
-        {pr.data.commits.length} commits, {pr.data.stats.filesChanged} files,
-        +{pr.data.stats.additions} −{pr.data.stats.deletions}
-      </p>
-      {pr.data.files.map((file) =>
-        file.kind === 'text' ? (
-          <MultiFileDiff key={file.path} oldFile={file.oldFile} newFile={file.newFile} />
-        ) : (
-          <p key={file.path}>
-            {file.path}: {file.kind === 'binary' ? 'binary file changed' : 'too large to show'}
-          </p>
-        )
-      )}
-      {pr.data.truncated && <p>{pr.data.omittedFiles} more files not shown.</p>}
+      <p>{pr.data.commits.length} commits</p>
+      <ArtifactsDiffList
+        files={pr.data.files}
+        stats={pr.data.stats}
+        truncated={pr.data.truncated}
+        omittedFiles={pr.data.omittedFiles}
+      />
     </>
   );
 }
 ```
 
-Each file also has a unified `patch` for `<PatchDiff />`, and `status`
-(`added | modified | deleted | renamed`, renames found by equal blob hashes).
-File names in the patch headers are quoted the way git quotes them
-(`"a/new\nline.txt"`) when they hold a quote, backslash or control character,
-so a crafted name cannot add header or hunk lines.
+For one file, the same file exports `ArtifactsDiff`. Binary and too-large
+files show a short note instead of lines.
+
+Each file also has `status` (`added | modified | deleted | renamed`, renames
+found by equal blob hashes). File names in the patch headers are quoted the
+way git quotes them (`"a/new\nline.txt"`) when they hold a quote, backslash or
+control character, so a crafted name cannot add header or hunk lines.
 
 `file.approximate` is true when the changed part of a file, from its first to
 its last changed line, spans more than 2,500 lines across both sides. Matching
 lines there would cost too much CPU, so the `patch` shows the whole span as
 deleted and added, and `additions` / `deletions` count the unchanged lines in
 it too. Editing the first and last line of a 1,300-line file gives
-+1,300 −1,300. `<MultiFileDiff>` diffs `oldFile` and `newFile` itself, so it
-still shows the real change; label the counts as approximate:
++1,300 −1,300. The block marks such a file Approximate and says why.
+
+## 4. With any renderer
+
+The diff data is not tied to the block. Each file with `kind: 'text'` has:
+
+- `patch`: a standard unified diff with git-style headers (`diff --git`,
+  `---` / `+++`, `@@` hunks).
+- `oldFile` and `newFile`: each side in full, as a File-like object with
+  `name` and `contents` (and an optional `cacheKey` for caching).
+
+So you can pass `patch` to any library that reads unified diffs, or the two
+`contents` to one that diffs two texts itself. `binary` and `too_large` files
+have no contents and a header-only `patch`. Label approximate counts:
 
 ```tsx
 import type { ArtifactDiffFile } from '@cloudflare/artifacts';
@@ -89,7 +112,7 @@ function FileStats({ file }: { file: ArtifactDiffFile }) {
 }
 ```
 
-## 3. Set the limits
+## 5. Set the limits
 
 A diff reads every changed blob, so the SDK caps it. Pass any of these to the
 diff hooks and methods:
@@ -128,7 +151,7 @@ even the tip's folder a 413, an unknown ref or a folder missing at the tip a
 404, and a file path a 400, so an empty `entries` always means an empty
 answer, never a bad input.
 
-## 4. From the loaders
+## 6. From the loaders
 
 `createArtifactsLoaders` and `useArtifactsLoaders` have the same diffs as
 loaders, for the Kumo Artifacts block or your own UI:
