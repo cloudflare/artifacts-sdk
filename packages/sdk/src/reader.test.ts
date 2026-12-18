@@ -1,8 +1,13 @@
+import { Effect, Layer } from 'effect';
 import { expect, it, vi } from 'vitest';
 import { createArtifactsClient, createArtifactsLoaders } from './index.js';
+import {
+  ArtifactsReader, ArtifactsService, ArtifactsTokenIssuer, ArtifactsTransportService, ArtifactsWriter,
+  makeArtifactsReaderLayer, makeArtifactsTokenIssuerLayer, makeArtifactsWriterLayer, makeTransportLayer,
+} from './effect/index.js';
 import { createMockArtifactsTransport } from './mock/index.js';
 import {
-  createCloudflareTransport, createReadOnlyArtifactsClient, createReadOnlyBindingTransport,
+  createBindingTransport, createCloudflareTransport, createReadOnlyArtifactsClient, createReadOnlyBindingTransport,
 } from './server/index.js';
 import type { ReadOnlyArtifactsWorkerBinding, ReadOnlyArtifactsWorkerRepo } from './server/index.js';
 
@@ -95,12 +100,105 @@ it('works with loaders and preserves the namespace supplied to a read', async ()
   expect(reader.repo(NS, REPO)).not.toHaveProperty('tokens');
 });
 
-it('forces native refs for readers over the default REST transport', async () => {
+it('forces native refs for both Promise and Effect readers over the default REST transport', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response('', { status: 503 }));
   const transport = createCloudflareTransport({ accountId: 'example', apiToken: 'fixture', fetch });
   const engine = { maxRetries: 0 };
   await expect(createReadOnlyArtifactsClient({ transport, engine }).listRefs(NS, REPO)).rejects.toMatchObject({ status: 503 });
-  expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET']);
+  const program = Effect.gen(function* () {
+    const reader = yield* ArtifactsReader;
+    for (const present of [
+      yield* Effect.serviceOption(ArtifactsService),
+      yield* Effect.serviceOption(ArtifactsTransportService),
+      yield* Effect.serviceOption(ArtifactsWriter),
+      yield* Effect.serviceOption(ArtifactsTokenIssuer),
+    ]) {
+      expect(present._tag).toBe('None');
+    }
+    expect(reader).not.toHaveProperty('deleteRepo');
+    expect(reader).not.toHaveProperty('createToken');
+    return yield* Effect.result(reader.listRefs(NS, REPO));
+  });
+  const layer = makeArtifactsReaderLayer(engine).pipe(Layer.provide(makeTransportLayer(transport)));
+  expect(await Effect.runPromise(program.pipe(Effect.provide(layer)))).toMatchObject({ _tag: 'Failure', failure: { status: 503 } });
+  expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'GET']);
+});
+
+it('prevents fallback when wrapping an existing write-capable binding transport', async () => {
+  const { binding, repo, dispose } = fixture();
+  delete repo.listRefs;
+  const createToken = vi.fn();
+  const full = {
+    ...binding, create: vi.fn(), import: vi.fn(), delete: vi.fn(),
+    get: async () => ({ ...repo, createToken, listTokens: vi.fn(), revokeToken: vi.fn(), fork: vi.fn() }),
+  };
+  const transport = createBindingTransport({ namespaces: { [NS]: full } });
+  const engine = { maxRetries: 0 };
+  await expect(createReadOnlyArtifactsClient({ transport, engine }).listRefs(NS, REPO)).rejects.toMatchObject({ status: 503 });
+  const layer = makeArtifactsReaderLayer(engine).pipe(Layer.provide(makeTransportLayer(transport)));
+  const read = Effect.gen(function* () {
+    const reader = yield* ArtifactsReader;
+    return yield* Effect.result(reader.listRefs(NS, REPO));
+  });
+  expect(await Effect.runPromise(read.pipe(Effect.provide(layer)))).toMatchObject({ _tag: 'Failure', failure: { status: 503 } });
+  expect(createToken).not.toHaveBeenCalled();
+  expect(dispose).toHaveBeenCalledTimes(2);
+});
+
+it('separates Effect services and keeps implicit write credentials out of writer receipts', async () => {
+  const transport = createMockArtifactsTransport({ latencyMs: 0 });
+  const full = createArtifactsClient({ transport });
+  expect((await full.createRepo(NS, { name: 'full-receipt' })).token).toBeTruthy();
+  const layer = Layer.mergeAll(
+    makeArtifactsReaderLayer(),
+    makeArtifactsWriterLayer({ allowTemplateUrl: { hosts: ['github.com'] } }),
+    makeArtifactsTokenIssuerLayer()
+  ).pipe(Layer.provide(makeTransportLayer(transport)));
+  await Effect.runPromise(Effect.gen(function* () {
+    const reader = yield* ArtifactsReader;
+    const writer = yield* ArtifactsWriter;
+    const issuer = yield* ArtifactsTokenIssuer;
+    expect(Object.keys(reader).sort()).toEqual(Object.keys(createReadOnlyArtifactsClient({ transport }))
+      .filter((key) => key !== 'repo').sort());
+    expect(Object.isFrozen(reader)).toBe(true);
+    expect(Object.isFrozen(writer)).toBe(true);
+    expect(Object.isFrozen(issuer)).toBe(true);
+    expect(writer).not.toHaveProperty('createToken');
+    expect(writer).not.toHaveProperty('listRepos');
+    expect(Object.keys(issuer).sort()).toEqual(['createToken', 'listTokens', 'revokeToken']);
+    expect(Object.keys(writer).sort()).toEqual([
+      'createFromTemplate', 'createNamespace', 'createRepo', 'deleteNamespace', 'deleteRepo', 'forkRepo', 'importRepo',
+    ]);
+    const created = yield* writer.createRepo(NS, { name: 'new-repo' });
+    const forked = yield* writer.forkRepo(NS, REPO, { name: 'forked' });
+    const imported = yield* writer.importRepo(NS, 'imported', { url: 'https://example.test/imported' });
+    const fromTemplate = yield* writer.createFromTemplate(NS, 'from-template', { url: 'https://github.com/a/b' });
+    expect(fromTemplate.repo.name).toBe('from-template');
+    expect(fromTemplate.defaultBranch).toBeTruthy();
+    for (const result of [created, forked, imported, fromTemplate, fromTemplate.repo]) {
+      expect(result).not.toHaveProperty('token');
+      expect(result).not.toHaveProperty('plaintext');
+    }
+    expect((yield* reader.getRepo(NS, 'new-repo')).id).toBe(created.id);
+    const token = yield* issuer.createToken(NS, { repo: 'new-repo', scope: 'read' });
+    expect(token.plaintext).toBeTruthy();
+    yield* issuer.revokeToken(NS, 'new-repo', token.id);
+    yield* writer.deleteRepo(NS, 'new-repo');
+  }).pipe(Effect.provide(layer)));
+});
+
+it('resolves native refs over a narrow binding and disposes its handle on failure', async () => {
+  const { binding, repo, dispose } = fixture();
+  const transport = createReadOnlyBindingTransport({ namespaces: { [NS]: binding } });
+  const layer = makeArtifactsReaderLayer({ maxRetries: 0 }).pipe(Layer.provide(makeTransportLayer(transport)));
+  const program = Effect.gen(function* () {
+    const reader = yield* ArtifactsReader;
+    expect((yield* reader.listRefs(NS, REPO)).defaultBranch).toBe('main');
+    repo.listRefs = async () => { throw Object.assign(new Error('missing'), { code: 'NOT_FOUND' }); };
+    expect(yield* Effect.result(reader.listRefs(NS, REPO))).toMatchObject({ _tag: 'Failure', failure: { status: 404 } });
+  });
+  await Effect.runPromise(program.pipe(Effect.provide(layer)));
+  expect(dispose).toHaveBeenCalledTimes(2);
 });
 
 it('rejects a conflicting fallback policy and ambiguous inputs at construction', () => {

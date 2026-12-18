@@ -1,4 +1,4 @@
-import { readOnlyTransport } from '../access.js';
+import { restrictTransport } from '../access.js';
 import { createReadOnlyBindingTransport } from '../binding.js';
 import type { ReadOnlyArtifactsWorkerBinding, ReadOnlyBindingTransportOptions } from '../binding.js';
 import { ArtifactsClient } from '../client.js';
@@ -90,7 +90,7 @@ export function createReadOnlyArtifactsClient(options: Single | Multiple): ReadO
     ? createReadOnlyBindingTransport({ namespaces: { [DEFAULT_NAMESPACE]: options.binding } })
     : 'namespaces' in options
       ? createReadOnlyBindingTransport({ namespaces: options.namespaces })
-      : readOnlyTransport(options.transport);
+      : restrictTransport(options.transport, 'reader');
   const result = reader(new ArtifactsClient(transport, options.engine));
   return 'binding' in options ? namespaceReader(result) : result;
 }
