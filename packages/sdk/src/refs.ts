@@ -1,4 +1,5 @@
 import { abortErrorFor, createArtifactsError } from './errors.js';
+import { canSharePendingIO } from './runtime.js';
 import { readStreamCapped } from './streams.js';
 import type { ArtifactRef, ArtifactRefs } from './types.js';
 
@@ -204,7 +205,8 @@ export function createRefsReader(options: {
   fetch?: typeof fetch;
 }): (namespace: string, repo: string, signal?: AbortSignal) => Promise<ArtifactRefs> {
   const { listPage, mint, fetch: fetchImpl } = options;
-  const live = new Map<string, { credentials: Promise<RefsCredentials>; expiresAt: number }>();
+  const live = new Map<string, { credentials: Promise<RefsCredentials> | RefsCredentials; expiresAt: number }>();
+  const sharePending = canSharePendingIO();
   const credentialsFor = (namespace: string, repo: string, reuse: boolean) => {
     const key = `${namespace}/${repo}`;
     const now = Date.now();
@@ -224,7 +226,10 @@ export function createRefsReader(options: {
         const parsed = Date.parse(minted.expiresAt);
         const latest = now + REFS_TOKEN_TTL_SECONDS * 1000;
         const credentials = { remote: minted.remote, token: minted.token, expiresAt: Number.isNaN(parsed) ? latest : Math.min(parsed, latest) };
-        entry.expiresAt = credentials.expiresAt;
+        // Only plain values can safely be reused in a later Worker request.
+        if (!sharePending || live.get(key) === entry) {
+          live.set(key, { expiresAt: credentials.expiresAt, credentials });
+        }
         return credentials;
       }),
     };
@@ -233,7 +238,7 @@ export function createRefsReader(options: {
         live.delete(key);
       }
     });
-    live.set(key, entry);
+    if (sharePending) {live.set(key, entry);}
     return { credentials: entry.credentials, reused: false };
   };
 

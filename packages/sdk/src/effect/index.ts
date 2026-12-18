@@ -743,8 +743,9 @@ function withKnownOptions<A>(
 
 /**
  * Caches are per client and keyed by namespace, repo and hash, so one client
- * can serve many tenants. In a Worker, create the client once at module scope
- * so the caches outlive a request; a client made per request starts empty.
+ * can serve one authority across requests. In a Worker prefer a client per
+ * request. Only reuse a client with a stable upstream identity and access
+ * checks before every call. Worker requests never join pending ref reads.
  */
 export function makeArtifactsEffectClient(
   transport: ArtifactsTransport,
