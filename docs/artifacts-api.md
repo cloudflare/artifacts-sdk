@@ -284,7 +284,10 @@ so read the default branch from `refs()` rather than `default_branch`. With
 - `GET /namespaces` uses the same two pagination modes as repos (default
   `per_page` 100). Items: `{ namespace, jurisdiction, repo_count,
   created_at, updated_at }`, jurisdiction `unrestricted|eu|us|fedramp`.
-- `POST /namespaces` `{ namespace, jurisdiction? }` → 201.
+- `POST /namespaces` `{ namespace, jurisdiction? }` → 201. Physical names
+  have 2–63 characters starting with a letter or digit. Later characters
+  may also be dots, underscores or hyphens. Local binding aliases can be a
+  single character. Only the proxy default binding uses `_default`.
 - `DELETE` empty → `204`, no body; non-empty → `409 10202 "Namespace is not
   empty"`. A namespace emptied by repo
   deletes could be deleted about 20 seconds later.

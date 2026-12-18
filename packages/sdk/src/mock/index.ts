@@ -3,7 +3,7 @@ import { createArtifactsError, overBudget } from '../errors.js';
 import type { OverBudget } from '../errors.js';
 import { readFilePathsQuery, routeCapMessage } from '../file-paths-route.js';
 import { assertKnownOptions } from '../options.js';
-import { NAMESPACE_NAME_RE, REPO_NAME_RE } from '../paths.js';
+import { namespaceError, REPO_NAME_RE } from '../paths.js';
 import type { ArtifactsError } from '../errors.js';
 import { TEMPLATE_NEEDS_ALLOW_LIST } from '../refs.js';
 import { matchesRepoSearch, normalizeSearchTerm } from '../repo-search.js';
@@ -989,9 +989,8 @@ export function createMockArtifactsTransport(
         }
         if (req.method === 'POST') {
           const body = req.body as CreateNamespaceParams;
-          if (typeof body.namespace !== 'string' || !NAMESPACE_NAME_RE.test(body.namespace)) {
-            throw mockError(`Invalid namespace name "${body.namespace}"`, 400, 10_101);
-          }
+          const invalid = namespaceError(body?.namespace);
+          if (invalid) {throw invalid;}
           if (namespaces.has(body.namespace)) {
             throw mockError(`Namespace "${body.namespace}" already exists`, 409, 10_201);
           }

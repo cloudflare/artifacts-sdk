@@ -1701,11 +1701,11 @@ describe('@cloudflare/artifacts', () => {
       filterNamespaces: (_r, l) => l,
     });
     // The API-token transport refuses a JSON route's body that is not JSON (status 0, so 500).
-    await expectClosed(await html(repoListRequest('a', '?cursor=next')), 500);
+    await expectClosed(await html(repoListRequest('aa', '?cursor=next')), 500);
     await expectClosed(await html(new Request('https://app.example.com/namespaces')), 500);
-    await expectClosed(await html(new Request('https://app.example.com/namespaces/a')), 500);
+    await expectClosed(await html(new Request('https://app.example.com/namespaces/aa')), 500);
     // A create response it cannot read may hold the repo's write token.
-    const create = await html(new Request('https://app.example.com/namespaces/a/repos', {
+    const create = await html(new Request('https://app.example.com/namespaces/aa/repos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'new' }),
     }));
     await expectClosed(create, 500);
@@ -1715,7 +1715,7 @@ describe('@cloudflare/artifacts', () => {
       fetch: async () => Response.json({ result: { name: 'new', token: 'secret' } }),
       authorize: allowAll,
     });
-    await expectClosed(await unenveloped(new Request('https://app.example.com/namespaces/a/repos', {
+    await expectClosed(await unenveloped(new Request('https://app.example.com/namespaces/aa/repos', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'new' }),
     })), 502);
 
@@ -1887,6 +1887,27 @@ describe('@cloudflare/artifacts', () => {
     const repo = createArtifactsClient({ transport }).repo('ns', 'r');
     const tip = (await repo.commits({ limit: 1 })).items[0];
     expect((await repo.commitDiff(tip?.hash ?? '')).files.map((f) => f.path)).toEqual(['logo.png']);
+  });
+
+  it('checks physical namespace limits while allowing local aliases and trailing hyphens', async () => {
+    const fetch = vi.fn(async () => restEnvelope([]));
+    const client = createArtifactsClient({ transport: createCloudflareTransport({ accountId: 'test', apiToken: 'test', fetch }) });
+    const mock = createArtifactsClient({ transport: createMockArtifactsTransport({ latencyMs: 0 }) });
+    for (const namespace of ['x', 'a'.repeat(64), '_default']) {
+      await expect(client.listRepos(namespace)).rejects.toMatchObject({ status: 400, code: 10_101 });
+      await expect(mock.createNamespace({ namespace })).rejects.toMatchObject({ status: 400, code: 10_101 });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    for (const namespace of ['a-', 'a'.repeat(63)]) {
+      await client.listRepos(namespace);
+      await mock.createNamespace({ namespace });
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const binding = { ...refsBinding({}), list: vi.fn(async () => ({ repos: [], total: 0 })) };
+    const local = createArtifactsClient({ transport: createBindingTransport({ namespaces: { a: binding, 'team-': binding } }) });
+    await local.listRepos('a');
+    await local.listRepos('team-');
+    expect(binding.list).toHaveBeenCalledTimes(2);
   });
 
   it('listRepos and listNamespaces take a whole limit from 1, like listReposAcross', async () => {

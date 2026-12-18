@@ -49,7 +49,7 @@ describe('[dev] Effect v4 retry, interruption, subtree pruning, and perf', () =>
     expect(ns.items[0]?.namespace).toBe('recovered');
     expect(getAttempts).toBe(3);
 
-    await expect(client.createNamespace({ namespace: 'x' })).rejects.toThrow('Upstream 503');
+    await expect(client.createNamespace({ namespace: 'xx' })).rejects.toThrow('Upstream 503');
     expect(postAttempts).toBe(1);
 
     // Typed catchTag on 404

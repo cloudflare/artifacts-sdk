@@ -38,7 +38,7 @@ import type { ArtifactsEffectClient } from '../effect/index.js';
 import { readFilePathsQuery, routeCapMessage } from '../file-paths-route.js';
 import { assertKnownOptions } from '../options.js';
 import { LruCache } from '../lru.js';
-import { NAMESPACE_NAME_RE, REPO_NAME_RE, artifactsPath } from '../paths.js';
+import { NAMESPACE_NAME_RE, REPO_NAME_RE, artifactsPath, namespaceError } from '../paths.js';
 import {
   LIST_MAX_LIMIT,
   LIST_SCAN_MAX_REPOS,
@@ -1403,6 +1403,10 @@ function createProxy(options: ProxyOptions, authorize: AuthorizeCheck, who: Prox
       const checked = writeBodyOf(read, policyOf(resource).body ?? {});
       if (typeof checked === 'string') {
         return jsonError(400, checked, cors, checked.startsWith('Artifacts request body field') ? 10_100 : 0);
+      }
+      if (resource === 'namespaces') {
+        const invalid = namespaceError(checked.namespace);
+        if (invalid) {return jsonError(400, invalid.message, cors, invalid.code);}
       }
       body = checked;
     }
