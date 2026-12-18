@@ -115,7 +115,7 @@ function answering(data: unknown): ArtifactsTransport {
 }
 
 describe('@cloudflare/artifacts', () => {
-  it('supports scoped repo handles and builds Pierre-ready file contents', async () => {
+  it('supports scoped repo handles and builds File-like file contents', async () => {
     const client = createArtifactsClient({
       transport: createMockArtifactsTransport({ latencyMs: 0 }),
     });
@@ -162,7 +162,7 @@ describe('@cloudflare/artifacts', () => {
     });
   });
 
-  it('computes subtree-pruned commit diffs & compare diffs shaped for @pierre/diffs', async () => {
+  it('computes subtree-pruned commit diffs & compare diffs with unified patches', async () => {
     const client = createArtifactsClient({
       transport: createMockArtifactsTransport({ latencyMs: 0 }),
     });

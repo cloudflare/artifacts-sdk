@@ -101,7 +101,7 @@ async function pullRequest(loaders: ArtifactsLoaders, head: string, signal: Abor
 }
 ```
 
-See [Build a diff view](diff-view.md#4-from-the-loaders) for the limits and
+See [Build a diff view](diff-view.md#6-from-the-loaders) for the limits and
 how to render the files.
 
 ## 4. Outside React
@@ -117,7 +117,7 @@ const loaders = createArtifactsLoaders(createArtifactsClient(), { namespace: 'ac
 
 Pass `paths: { maxEntries, maxTreeReads, maxDepth }` to set lower limits for
 the `paths` loader, `maxBytes` for `file`, and `diff` (the
-[diff limits](diff-view.md#3-set-the-limits), with `maxCommits`) for
+[diff limits](diff-view.md#5-set-the-limits), with `maxCommits`) for
 `commitDiff` and `compare`.
 
 Without a `namespace` option, `createArtifactsLoaders(client)` falls back to

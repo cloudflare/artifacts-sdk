@@ -424,23 +424,23 @@ export interface ArtifactTreeNode extends ArtifactTreeEntry {
 }
 
 /**
- * File contents object shaped directly for `@pierre/diffs` `<File file={...} />`
- * and `<MultiFileDiff oldFile={...} newFile={...} />`.
+ * One side of a file: a File-like object with `name` and `contents`, plus an
+ * optional `cacheKey` and `lang`.
  */
 export interface ArtifactFileContents {
-  /** File path relative to repo root (maps to Pierre `FileContents.name`). */
+  /** File path relative to repo root. */
   readonly name: string;
-  /** Decoded UTF-8 contents (maps to Pierre `FileContents.contents`). */
+  /** Decoded UTF-8 contents. */
   readonly contents: string;
-  /** Immutable Git blob SHA or ref:path key (maps to Pierre `FileContents.cacheKey`). */
+  /** Immutable Git blob SHA or ref:path key, for caching rendered output. */
   readonly cacheKey?: string;
   /** Optional explicit language hint for syntax highlighting. */
   readonly lang?: string;
 }
 
 /**
- * Structured code selection extracted from a file (e.g. via `@pierre/diffs`
- * `onLineSelected`) for attaching to AI agent prompts or review comments.
+ * Structured code selection extracted from a file (a line range picked in a
+ * code viewer) for attaching to AI agent prompts or review comments.
  */
 export interface ArtifactCodeSelection {
   readonly namespace: string;
@@ -460,7 +460,7 @@ export interface ArtifactCodeSelection {
 export interface ArtifactFileResult {
   readonly path: string;
   readonly ref: string;
-  /** Pierre-ready `{ name, contents, cacheKey }` payload. */
+  /** The file as `{ name, contents, cacheKey }`. */
   readonly file: ArtifactFileContents;
   /** True when the payload appears to contain binary bytes. */
   readonly isBinary: boolean;
@@ -539,11 +539,9 @@ export interface FileTreeOptions {
 }
 
 /**
- * Single file diff produced by `getCommitDiff` / `compareCommits`.
- *
- * Compatible with every `@pierre/diffs` renderer:
- * - `<MultiFileDiff oldFile={file.oldFile} newFile={file.newFile} />`
- * - `<PatchDiff patch={file.patch} />`
+ * Single file diff produced by `getCommitDiff` / `compareCommits`: a standard
+ * unified `patch`, plus both sides in full as `oldFile` / `newFile`, so a
+ * renderer can use either.
  */
 export interface ArtifactDiffFile {
   readonly path: string;
@@ -573,7 +571,7 @@ export interface ArtifactDiffFile {
   readonly approximate: boolean;
   readonly additions: number;
   readonly deletions: number;
-  /** Unified diff patch string (compatible with `@pierre/diffs` `<PatchDiff />`). */
+  /** Standard unified diff patch string. */
   readonly patch: string;
 }
 

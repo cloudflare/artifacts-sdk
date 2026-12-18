@@ -31,10 +31,10 @@ export async function backendRequests(page: Page) {
   return (await res.json()) as Array<{ method: string; path: string; status: number }>;
 }
 
-/** Selects lines in a Pierre `<File>` by clicking gutter line numbers (shift-click extends). */
+/** Selects lines in the agent workspace's code view by clicking line numbers (shift-click extends). */
 export async function selectLines(page: Page, start: number, end: number) {
-  await page.locator(`[data-column-number="${start}"]`).first().click();
+  await page.getByRole('button', { name: `Line ${start}`, exact: true }).click();
   if (end !== start) {
-    await page.locator(`[data-column-number="${end}"]`).first().click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: `Line ${end}`, exact: true }).click({ modifiers: ['Shift'] });
   }
 }

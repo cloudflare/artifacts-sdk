@@ -1,6 +1,7 @@
 @source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
 @source "../apps";
 @source ".";
+@source "../../templates/artifacts-starter/src/components/kumo";
 @import '@cloudflare/kumo/styles';
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/preflight.css' layer(base);

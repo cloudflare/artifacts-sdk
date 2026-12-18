@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MultiFileDiff } from '@pierre/diffs/react';
 import { Badge, Button, Surface, Text } from '@cloudflare/kumo';
 import type { ArtifactDiffFile, DiffFileStatus } from '@cloudflare/artifacts';
 import { ArtifactsProvider, useCompareBranches, useRefs } from '@cloudflare/artifacts/react';
 import { createScenarioClient } from '../../shared/client';
 import { mount } from '../../shared/mount';
 import { QueryGate } from '../../shared/QueryGate';
-import { PIERRE_STYLE_LIGHT, PIERRE_THEME, PIERRE_UNSAFE_CSS_LIGHT } from '../../shared/pierreTheme';
+// The starter template's installed Kumo Artifacts block, shared rather than installed twice.
+import { ArtifactsDiffList } from '../../../templates/artifacts-starter/src/components/kumo/artifacts/artifacts-diff';
 
 const NAMESPACE = 'tenant-a';
 const PARAMS = new URLSearchParams(location.search);
@@ -56,7 +56,6 @@ function Review() {
   const files = useMemo(() => compare.data?.files ?? [], [compare.data]);
   const counts = useMemo(() => countByStatus(files), [files]);
   const visible = filter === 'all' ? files : files.filter((f) => f.status === filter);
-  const openFile = files.find((f) => f.path === openPath) ?? visible[0];
 
   useEffect(() => {
     if (compare.data && readyMs === null) {
@@ -107,7 +106,7 @@ function Review() {
                 <FileRow
                   key={file.path}
                   file={file}
-                  active={file.path === openFile?.path}
+                  active={file.path === openPath}
                   viewed={viewed.has(file.path)}
                   onOpen={() => setOpenPath(file.path)}
                   onToggleViewed={() =>
@@ -123,34 +122,13 @@ function Review() {
               ))}
             </ul>
           </Surface>
-          <Surface
-            className="min-w-0 overflow-hidden rounded-lg border border-kumo-hairline bg-kumo-base"
-            style={PIERRE_STYLE_LIGHT}
-          >
-            {openFile && (
-              <div data-testid="open-diff" data-path={openFile.path}>
-                <div className="border-b border-kumo-hairline px-3 py-2 font-mono text-xs">
-                  {openFile.oldPath ? `${openFile.oldPath} → ${openFile.path}` : openFile.path}
-                </div>
-                {openFile.kind === 'binary' ? (
-                  <div className="p-4 text-sm">Binary file changed.</div>
-                ) : openFile.kind === 'too_large' ? (
-                  <div className="p-4 text-sm">File too large to show here.</div>
-                ) : (
-                  <MultiFileDiff
-                    oldFile={openFile.oldFile}
-                    newFile={openFile.newFile}
-                    disableWorkerPool
-                    options={{
-                      diffStyle: 'unified',
-                      theme: PIERRE_THEME,
-                      themeType: 'light',
-                      unsafeCSS: PIERRE_UNSAFE_CSS_LIGHT,
-                    }}
-                  />
-                )}
-              </div>
-            )}
+          <Surface className="max-h-[80vh] min-w-0 overflow-auto rounded-lg border border-kumo-hairline bg-kumo-base">
+            {/* A file picked in the list opens and scrolls into view. */}
+            <ArtifactsDiffList
+              files={visible}
+              defaultMode="unified"
+              jumpToPath={openPath}
+            />
           </Surface>
         </div>
       </QueryGate>

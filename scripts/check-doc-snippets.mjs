@@ -7,7 +7,9 @@
 // const, since a guide may show more than one file (a config and a Worker).
 //
 // The snippets compile in scenarios/node_modules/.doc-snippets, so they resolve
-// @cloudflare/artifacts, effect, react and @pierre/diffs from the scenarios package.
+// @cloudflare/artifacts, effect and react from the scenarios package.
+// `./components/kumo/...` is the starter template's installed Kumo Artifacts block,
+// linked in, so the block snippets check against its real exports.
 // Needs the SDK built (`pnpm build:sdk`).
 //
 // Usage: node scripts/check-doc-snippets.mjs
@@ -60,11 +62,6 @@ declare global {
   function canAccess(request: Request, route: ParsedArtifactsRoute): boolean | Promise<boolean>;
   function getSessionToken(): Promise<string>;
   const authorize: AuthorizeRules;
-  declare module './components/kumo/artifacts/artifacts' {
-    import type { ArtifactsLoaders } from '@cloudflare/artifacts';
-    import type { JSX } from 'react';
-    export function Artifacts(props: ArtifactsLoaders & { namespace?: string }): JSX.Element;
-  }
 }
 export {};
 `;
@@ -123,6 +120,7 @@ function compile(files) {
   const out = path.join(scratch, 'snips');
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out);
+  fs.symlinkSync(path.join(root, 'templates/artifacts-starter/src/components'), path.join(out, 'components'));
   const ranges = [];
   for (const [name, snips] of files) {
     const imp = new Map();

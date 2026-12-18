@@ -25,6 +25,13 @@ test('a 120-file branch compare lists every change with the right status, from t
   await expect(files.first()).toContainText('→');
 
   await page.getByRole('button', { name: /^All/ }).click();
+  // Picking a file opens its diff: path, counts and the added line.
+  await page.getByRole('list', { name: 'Changed files' }).getByRole('button', { name: 'packages/pkg-0/src/module-0.ts' }).click();
+  const diff = page.locator('[data-diff-path="packages/pkg-0/src/module-0.ts"]');
+  await expect(diff).toContainText('module-0.ts');
+  await expect(diff).toContainText('+1 −0');
+  await expect(diff).toContainText('export const changed0 = true;');
+
   await page.getByLabel(/^Viewed /).first().check();
   await page.getByLabel(/^Viewed /).nth(1).check();
   await expect(page.getByTestId('progress')).toHaveText('2/120 viewed');
@@ -38,9 +45,9 @@ test('binary and rename changes render in the storefront history', async ({ page
   await expect(page.getByTestId('stats')).toBeVisible();
   const list = page.getByRole('list', { name: 'Changed files' });
   await list.getByRole('button', { name: 'assets/logo.png' }).click();
-  await expect(page.getByTestId('open-diff')).toContainText('Binary file changed.');
+  await expect(page.locator('[data-diff-path="assets/logo.png"]')).toContainText('Binary file not shown.');
   await expect(list.getByRole('button', { name: 'src/legacy/discounts.ts → src/pricing/discounts.ts' })).toBeVisible();
   await list.getByRole('button', { name: 'src/generated/catalog.ts' }).click();
-  await expect(page.getByTestId('open-diff')).toHaveAttribute('data-path', 'src/generated/catalog.ts');
+  await expect(page.locator('[data-diff-path="src/generated/catalog.ts"]')).toContainText('catalog.ts');
   pageErrors.expectNone();
 });
