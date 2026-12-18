@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import { readerAt } from './snapshot';
 import { gen, provide as provideEffect, runPromise } from 'effect/Effect';
 import { provide as provideLayer } from 'effect/Layer';
-import { createArtifactsClient } from '@cloudflare/artifacts';
+import { createProxyTransport } from '@cloudflare/artifacts';
+import { createReadOnlyArtifactsClient } from '@cloudflare/artifacts/server';
 import type { ArtifactCommit, PaginatedResult } from '@cloudflare/artifacts';
 import { ArtifactsService, makeArtifactsLayer, makeProxyTransportLayer } from '@cloudflare/artifacts/effect';
 import { SCENARIO_USER_HEADER, createScenarioHandler } from './scenarioServer';
@@ -18,7 +19,8 @@ function inProcessFetch(user: string): typeof fetch {
 }
 
 test('Promise client: release notes between the first and latest commit', async () => {
-  const client = createArtifactsClient({ baseUrl: 'http://backend.local/api/artifacts', fetch: inProcessFetch('alice') });
+  const transport = createProxyTransport({ baseUrl: 'http://backend.local/api/artifacts', fetch: inProcessFetch('alice') });
+  const client = createReadOnlyArtifactsClient({ transport });
   const repo = client.repo('tenant-a', 'storefront');
   const { items: commits } = await repo.commits();
   const first = commits.at(-1);

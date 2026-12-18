@@ -256,7 +256,10 @@ function toRepoPage(page: ReposAcrossPage): PaginatedResult<ArtifactLoadedRepo> 
  * <Artifacts {...loaders} />
  * ```
  */
-export function createArtifactsLoaders(client: ArtifactsClient, options: ArtifactsLoadersOptions = {}): ArtifactsLoaders {
+export function createArtifactsLoaders(client: Pick<ArtifactsClient,
+  'listRefs' | 'getCommit' | 'listCommits' | 'listReposAcross' | 'getRepo' | 'getTree' | 'listFilePaths' |
+  'getFile' | 'getRawFileUrl' | 'getCommitDiff' | 'compareCommits' | 'compareBranches'
+>, options: ArtifactsLoadersOptions = {}): ArtifactsLoaders {
   const namespaceOf = (namespace: string) => namespace || options.namespace || DEFAULT_NAMESPACE;
   const scopeOf = (namespaces: ReadonlyArray<string>) =>
     namespaces.length > 0 ? namespaces.map(namespaceOf) : [namespaceOf('')];

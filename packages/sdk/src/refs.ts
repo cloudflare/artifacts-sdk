@@ -216,7 +216,7 @@ export function createRefsReader(options: RefsPolicy & {
   /** A read token and the git remote, for `info/refs`. */
   mint: (namespace: string, repo: string) => Promise<{ remote: string; token: string; expiresAt: string }>;
   fetch?: typeof fetch;
-}): (namespace: string, repo: string, signal?: AbortSignal) => Promise<ArtifactRefs> {
+}): (namespace: string, repo: string, signal?: AbortSignal, nativeOnly?: boolean) => Promise<ArtifactRefs> {
   const fallback = refsFallbackOf(options);
   const { listPage, mint, fetch: fetchImpl } = options;
   const live = new Map<string, { credentials: Promise<RefsCredentials> | RefsCredentials; expiresAt: number }>();
@@ -256,12 +256,12 @@ export function createRefsReader(options: RefsPolicy & {
     return { credentials: entry.credentials, reused: false };
   };
 
-  return async (namespace, repo, signal) => {
+  return async (namespace, repo, signal, nativeOnly) => {
     const listed = await listAllRefs((cursor) => listPage(namespace, repo, cursor, signal), signal);
     if (listed) {
       return listed;
     }
-    if (fallback === 'none') {
+    if (nativeOnly || fallback === 'none') {
       throw createArtifactsError('Native ref listing unavailable and Git fallback disabled', 503);
     }
     if (signal?.aborted) {throw abortErrorFor(signal);}

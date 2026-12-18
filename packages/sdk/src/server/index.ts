@@ -62,6 +62,16 @@ import type { AllowTemplateUrlOptions, ArtifactNamespace, ArtifactRepo, Cloudfla
 // Server-only transports: a binding, or an API token. Here and not in the root
 // entry, so browser code cannot import them and browser bundles leave them out.
 export {
+  createReadOnlyArtifactsClient,
+  type ReadOnlyArtifactsClient,
+  type ReadOnlyNamespaceClient,
+  type ReadOnlyRepoHandle,
+} from './reader.js';
+export {
+  createReadOnlyBindingTransport,
+  type ReadOnlyArtifactsWorkerBinding,
+  type ReadOnlyArtifactsWorkerRepo,
+  type ReadOnlyBindingTransportOptions,
   createBindingTransport,
   type ArtifactsBindingCreateResult,
   type ArtifactsBindingRepoInfo,

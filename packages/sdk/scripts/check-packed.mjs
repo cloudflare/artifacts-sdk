@@ -24,6 +24,26 @@ function checkNodeNextTypes(dir, sdk) {
     }
     return `import * as m${index} from '${spec}'; void m${index};`;
   });
+  lines.push(`
+import { createArtifactsLoaders } from '@cloudflare/artifacts';
+import { createReadOnlyArtifactsClient, createReadOnlyBindingTransport, type ReadOnlyArtifactsWorkerBinding } from '@cloudflare/artifacts/server';
+declare const binding: ReadOnlyArtifactsWorkerBinding;
+const reader = createReadOnlyArtifactsClient({ binding });
+const refs: Promise<import('@cloudflare/artifacts').ArtifactRefs> = reader.listRefs('app');
+reader.repo('app').fileText({ ref: 'HEAD', path: 'README.md' });
+// @ts-expect-error A read-only client has no write access.
+reader.deleteRepo('app');
+// @ts-expect-error Scoped handles have no token capability.
+reader.repo('app').tokens.list();
+// @ts-expect-error A single binding fixes the namespace.
+reader.listRefs('other-namespace', 'app');
+// @ts-expect-error No underlying unrestricted engine.
+reader.effect;
+
+const namespaces = { demo: binding };
+createArtifactsLoaders(createReadOnlyArtifactsClient({ namespaces }));
+const transport = createReadOnlyBindingTransport({ namespaces });
+`);
   writeFileSync(join(dir, 'type-probe.ts'), `${lines.join('\n')}\n`);
   writeFileSync(
     join(dir, 'tsconfig.type-probe.json'),
