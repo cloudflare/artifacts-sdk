@@ -1,6 +1,5 @@
-import { createArtifactsError } from './errors.js';
+import { ArtifactsError, createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
-import type { ArtifactsError } from './errors.js';
 import { LIST_REFS_PAGE_SIZE, REFS_TOKEN_TTL_SECONDS, createRefsReader } from './refs.js';
 import type { RefsPage, RefsPolicy } from './refs.js';
 import {
@@ -89,8 +88,8 @@ export interface ArtifactsWorkerRepo {
     cursor?: string;
   }>;
   /**
-   * Only the fields `listFilePaths` reads. Optional like `listRefs`; where it
-   * is missing, `listFilePaths` reads one folder at a time.
+   * Legacy alias for the recursive `readTree(opts)` overload. The SDK also
+   * accepts hash-only handles and walks their folders individually.
    */
   readTreeAtPath?(opts: { ref?: string; path?: string; recursive?: boolean; limit?: number; maxDepth?: number; cursor?: string }): Promise<{
     truncated: boolean;
@@ -182,7 +181,12 @@ function fail(status: number, message: string, code = 0): ArtifactsError {
 
 /** The SDK's own errors as they are; anything a binding threw, through `fromBindingError`. */
 function toTransportError(error: unknown): Error {
-  return error instanceof Error && '_tag' in error ? error : fromBindingError(error);
+  if (error instanceof ArtifactsError) {return error;}
+  const mapped = fromBindingError(error);
+  // Direct server callers can inspect the binding's symbolic code and cause.
+  // Neither belongs in a JSON response.
+  Object.defineProperty(mapped, 'cause', { value: error });
+  return mapped;
 }
 
 /** Binding errors carry a string `.code`; their `name` differs between remote and local bindings. */
@@ -531,29 +535,36 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
     pagedTreeListing(async (namespace, name, { ref, path, maxDepth, cursor }) => {
       try {
         return await withRepo(bindingFor(namespace), name, async (repo): Promise<TreeListingPage | null> => {
-          // The local simulator's repo is a plain object without it.
-          if (typeof repo.readTreeAtPath !== 'function') {
-            return null;
+          const opts = {
+            ref, recursive: true, limit: TREE_LISTING_PAGE_SIZE, maxDepth,
+            ...(path && { path }),
+            ...(cursor !== undefined && { cursor }),
+          };
+          // Older RPC deployments expose a separate method. A missing RPC
+          // can still look callable, so only suppress known rollout errors.
+          if (typeof repo.readTreeAtPath === 'function') {
+            try {
+              const page = await repo.readTreeAtPath(opts);
+              if (!page) {throw fail(404, 'Tree not found', 10_200);}
+              return page;
+            } catch (error) {
+              if (!isMethodMissing(error)) {throw error;}
+            }
           }
+          if (typeof repo.readTree !== 'function') {return null;}
+          // The generated binding overloads readTree. Keep the structural
+          // hash-only interface assignable for adapters built before it.
+          type ReadTree = (target: string | typeof opts) => Promise<Array<ArtifactTreeEntry> | TreeListingPage | null>;
           let listing;
           try {
-            listing = await repo.readTreeAtPath({
-              ref,
-              recursive: true,
-              limit: TREE_LISTING_PAGE_SIZE,
-              maxDepth,
-              ...(path && { path }),
-              ...(cursor !== undefined && { cursor }),
-            });
+            listing = await (repo.readTree as ReadTree)(opts);
           } catch (error) {
-            if (isMethodMissing(error)) {
-              return null;
-            }
+            if (isMethodMissing(error)) {return null;}
             throw error;
           }
-          if (!listing) {
-            throw fail(404, 'Tree not found', 10_200);
-          }
+          // Hash-only implementations can return their usual array or null
+          // for an unknown hash. Verify by walking the already resolved tree.
+          if (Array.isArray(listing) || listing === null || listing === undefined) {return null;}
           return listing;
         });
       } catch (error) {

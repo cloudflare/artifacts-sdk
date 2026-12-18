@@ -2998,6 +2998,38 @@ function treeBinding(repo: ArtifactsWorkerRepo): ArtifactsWorkerBinding {
 
 const TREE_FILES = ['README.md', 'Zeta/z.md', 'b.txt', 'src/a.ts', 'src/lib/deep/y.ts', 'src/lib/x.ts', 'src/main.ts', 'vendor/sub@'];
 
+it('uses the native readTree options overload in one read and disposes both handles', async () => {
+  const fixture = treeFixture(['src/app.ts']);
+  const dispose = vi.fn();
+  function readTree(hash: string): Promise<Array<ArtifactTreeEntry> | null>;
+  function readTree(opts: Parameters<typeof fixture.page>[0]): Promise<ReturnType<typeof fixture.page>>;
+  async function readTree(input: string | Parameters<typeof fixture.page>[0]): Promise<Array<ArtifactTreeEntry> | ReturnType<typeof fixture.page>> {
+    if (typeof input === 'string') {throw new Error('Unexpected hash walk');}
+    expect(input).toMatchObject({ ref: fixture.commit, recursive: true });
+    return fixture.page(input);
+  }
+  const repo = fixture.repo({ readTree, [Symbol.dispose]: dispose });
+  const client = createArtifactsClient({ transport: createBindingTransport({ namespaces: { ns: fixture.binding(repo) } }) });
+  expect(await client.listFilePaths('ns', 'app', { ref: fixture.commit }, { maxTreeReads: 1 })).toEqual(['src/app.ts']);
+  expect(dispose).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the original binding code off the JSON envelope', async () => {
+  const fixture = treeFixture(['README.md']);
+  const cause = Object.assign(new Error('denied'), { code: 'OPS_LIMIT_EXCEEDED', privateField: 'internal' });
+  const repo = fixture.repo({ readCommit: vi.fn()
+    .mockRejectedValueOnce(cause)
+    .mockResolvedValue({ ...fixture.commitWire, future: true }) });
+  const client = createArtifactsClient({ transport: createBindingTransport({ namespaces: { ns: fixture.binding(repo) } }), engine: { maxRetries: 0 } });
+  const read = () => client.getCommit('ns', 'app', fixture.commit);
+  const failure = await read().catch((error: unknown) => error);
+  expect(failure).toMatchObject({ status: 429, cause });
+  expect(JSON.stringify(failure)).not.toContain('internal');
+  expect(await read()).toMatchObject({ hash: fixture.commit, future: true });
+  expect(await read()).toMatchObject({ hash: fixture.commit });
+  expect(repo.readCommit).toHaveBeenCalledTimes(2);
+});
+
 describe('file paths from the tree listing', () => {
   it('a binding pages readTreeAtPath to the end and answers what the folder walk answers, at a ref and under a path, also through _sdk/paths', async () => {
     const fixture = treeFixture(TREE_FILES);
