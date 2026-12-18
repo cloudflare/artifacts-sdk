@@ -190,7 +190,8 @@ export type ArtifactsProviderProps = (
    */
   namespace?: string;
   /**
-   * Who the data is for, such as the signed-in user's id. A change empties the
+   * Who the data is for, such as the signed-in user's id and permission scope.
+   * A change remounts all children (including local state) and empties the
    * React cache, the agent context tray, and the client's commit, tree, blob
    * and ref cache (with `config`, it starts a new client). A shared `client`
    * remembers the last value (`client.setSession`), so a remount with another
@@ -406,7 +407,10 @@ export function ArtifactsProvider(props: ArtifactsProviderProps) {
   );
   const value = useMemo(() => (namespace === undefined ? session : { ...session, namespace }), [session, namespace]);
 
-  return createElement(ArtifactsContext.Provider, { value }, props.children);
+  // Loader consumers keep their own rows, selections and in-flight effects.
+  // React coerces keys to strings, so distinguish numeric and text identities.
+  const key = `${typeof sessionKey}:${sessionKey}`;
+  return createElement(ArtifactsContext.Provider, { key, value }, props.children);
 }
 
 function useArtifactsContext(): ArtifactsContextValue {
