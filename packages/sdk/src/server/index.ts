@@ -737,7 +737,7 @@ function filePathsEngine(transport: ArtifactsTransport): ArtifactsEffectClient {
   };
   const listTreeFiles = treeListingOf(transport);
   return makeArtifactsEffectClient(
-    listTreeFiles ? withTreeListing(marked, (...args) => listTreeFiles(...args).catch(markUpstreamFailure)) : marked,
+    listTreeFiles ? withTreeListing(marked, (...args) => listTreeFiles(...args).pipe(Effect.tapError((error) => Effect.sync(() => { upstreamFailures.add(error); })))) : marked,
     { concurrency: FILE_PATHS_CONCURRENCY }
   );
 }

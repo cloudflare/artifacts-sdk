@@ -222,7 +222,7 @@ export function createCloudflareTransport(
         query: { ref, path, recursive: true, limit: TREE_LISTING_PAGE_SIZE, max_depth: maxDepth, cursor },
         signal,
       });
-      return { truncated: page.data?.truncated, entries: page.data?.entries, cursor: page.resultInfo?.cursor };
+      return { incomplete: page.data?.incomplete, truncated: page.data?.truncated, entries: page.data?.entries, cursor: page.resultInfo?.cursor };
     } catch (error) {
       if (isRouteMissing(error)) {
         return null;

@@ -1,11 +1,11 @@
-import { Effect, Layer } from 'effect';
+import { Clock, Duration, Effect, Fiber, Layer } from 'effect';
 import { describe, expect, it, vi } from 'vitest';
 import { allowAll, everyRoute } from './authorize.test-helpers.js';
 import type { ArtifactsWorkerBinding, ArtifactsWorkerRepo } from './binding.js';
 import { createArtifactsClient } from './client.js';
 import { createArtifactsLoaders } from './loaders.js';
 import { buildDiffFile, diffFlatTrees, extractCodeSelection, formatAgentContext, isBinaryContent } from './diff.js';
-import { ArtifactsService, makeArtifactsLayer, makeTransportLayer } from './effect/index.js';
+import { ArtifactsService, makeArtifactsEffectClient, makeArtifactsLayer, makeTransportLayer } from './effect/index.js';
 // @ts-expect-error -- the root entry, which browsers import, has no wire types: they come from /server.
 import type { CreateRepoWire as RootCreateRepoWire } from './index.js';
 import { createMockArtifactsTransport } from './mock/index.js';
@@ -17,6 +17,7 @@ import type { ArtifactsTransport, TransportRequest, TransportResponse } from './
 import type { ArtifactTreeEntry } from './types.js';
 import { ArtifactsConflictError, ArtifactsError, ArtifactsNotFoundError, ArtifactsRateLimitError, ArtifactsUnauthorizedError, createArtifactsError, toArtifactsError } from './errors.js';
 import { parseArtifactsTemplate } from './templates.js';
+import { TestClock } from 'effect/testing';
 import { fetchRefAdvertisement, parseRefAdvertisement } from './refs.js';
 
 const NAMESPACES_URL = 'https://app.example.com/api/artifacts/namespaces';
@@ -587,6 +588,25 @@ describe('@cloudflare/artifacts', () => {
     gitFetch.mockResolvedValueOnce(new Response('', { status: 401 }));
     expect((await client.repo('acme-agents', 'app').refs()).defaultBranch).toBe('master');
     expect(createToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps one busy deadline and poll cap across transient retries on the supplied clock', async () => {
+    for (const [importWaitMs, expected] of [[1500, 2], [120_000, 62]] as const) {
+      let calls = 0;
+      const sdk = makeArtifactsEffectClient({
+        async request() {
+          if (++calls === 60) {throw createArtifactsError('Unavailable', 503, [], 0);}
+          throw createArtifactsError('Importing', 409, [{ code: 10_302, message: 'busy' }], 1);
+        },
+      }, { importWaitMs });
+      const result = await Effect.runPromise(Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(Effect.result(sdk.getRepo('ns', 'app')));
+        yield* TestClock.adjust(130_000);
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer())));
+      expect(result).toMatchObject({ _tag: 'Failure', failure: { status: 409 } });
+      expect(calls).toBe(expected);
+    }
   });
 
   it('any read waits out a repo that is still importing, up to importWaitMs, at least 1 s apart', async () => {
@@ -2323,6 +2343,32 @@ describe('file paths route', () => {
     expect(browser.filter((path) => path.endsWith('/_sdk/paths'))).toHaveLength(1);
   });
 
+  it('the proxy owns path retries, and a recursive page sleeps on the calling Effect clock', async () => {
+    const fixture = treeFixture(['src/app.ts']);
+    let calls = 0;
+    const repo = fixture.repo({
+      readTreeAtPath: async (opts) => {
+        if (++calls <= 3) {throw createArtifactsError('Slow down', 429, [], 0);}
+        return fixture.page(opts);
+      },
+    });
+    const transport = createBindingTransport({ namespaces: { ns: fixture.binding(repo) } });
+    const handler = createArtifactsHandler({ transport, authorize: allowAll });
+    const client = createArtifactsClient({ baseUrl: 'https://app.test', fetch: (url, init) => handler(new Request(url, init)) });
+    await expect(client.listFilePaths('ns', 'app', { ref: fixture.commit })).rejects.toMatchObject({ status: 429 });
+    expect(calls).toBe(3);
+
+    const sleeps: Array<number> = [];
+    calls = 2;
+    const clock = await Effect.runPromise(Clock.Clock);
+    const sdk = makeArtifactsEffectClient(transport);
+    const paths = await Effect.runPromise(sdk.listFilePaths('ns', 'app', { ref: fixture.commit }).pipe(
+      Effect.provideService(Clock.Clock, Object.assign(Object.create(clock) as Clock.Clock, { sleep: (d: Duration.Duration) => Effect.sync(() => { sleeps.push(Duration.toMillis(d)); }) }))
+    ));
+    expect(paths).toEqual(['src/app.ts']);
+    expect(sleeps).toEqual([0]);
+  });
+
   it('lists HEAD and refs/heads/… at their new tip right after a push', async () => {
     const init = { message: 'init', files: { 'a.txt': 'a' } };
     const [before, after] = [[init], [init, { message: 'push', files: { 'a.txt': 'a', 'b.txt': 'b' } }]].map((commits) =>
@@ -3014,6 +3060,15 @@ describe('file paths from the tree listing', () => {
 
     const fallbacks = await Promise.all([() => new Response('404 Not Found', { status: 404 }), () => new Response('', { status: 503 })].map(run));
     expect(fallbacks.map(({ result, sent }) => [result, sent.filter((s) => s === 'tree').length])).toEqual([[listed.result, 4], [listed.result, 4]]);
+
+    const incomplete = await run(() => restEnvelope({ entries: [], truncated: false, incomplete: true }));
+    expect(incomplete.result).toEqual(listed.result);
+    const missingPath = await run(() => restEnvelope({ entries: [{}], truncated: false }));
+    expect(missingPath.result).toBe(502);
+    const orphaned = await run(() => restEnvelope({
+      entries: [{ path: 'unlisted/child.ts', type: 'blob', hash: hex(111) }], truncated: false,
+    }));
+    expect(orphaned.result).toBe(502);
 
     const failure = await run(() => restEnvelope(null, 404));
     expect([failure.result, failure.sent.filter((s) => s === 'tree').length]).toEqual([404, 1]);

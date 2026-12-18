@@ -86,7 +86,16 @@ pass `instanceof ArtifactsNotFoundError`, but `catchTag` matches `_tag` exactly:
 `error.code` stays the numeric Artifacts API code; error kinds are in
 `error.name` and `_tag`.
 GETs that fail with 429, 502, 503 or 504 are retried with backoff
-(`maxRetries`); mutations are never retried.
+(`maxRetries`). The engine never retries a mutation. For proxied
+`listFilePaths`, only the server retries each upstream read. A browser
+`maxRetries: 0` leaves the server's budget unchanged. The default is at
+most three attempts for a transient failure of one read. Busy import polls
+have their own deadline and count. A transient failure resets neither.
+
+Recursive pages run in the same Effect as the lookup, including interruption,
+the provided clock and random service. With a caller span, the SDK records
+retry and poll counts, page number and the path source (`listing`, `cache`
+or `walk`). These attributes exclude names, URLs, paths and credentials.
 
 ```ts
 const readme = Effect.gen(function* () {

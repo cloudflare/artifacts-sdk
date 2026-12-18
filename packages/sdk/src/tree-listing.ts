@@ -1,3 +1,5 @@
+import type { Effect } from 'effect';
+import type { ArtifactsError } from './errors.js';
 import type { FilePathList } from './effect/object-cache.js';
 import type { ArtifactsTransport } from './transport.js';
 
@@ -22,9 +24,8 @@ export type ListTreeFiles = (
   namespace: string,
   repo: string,
   target: { ref: string; path: string; maxDepth: number; maxEntries: number; maxReads: number },
-  read: <A>(attempt: (signal: AbortSignal) => Promise<A>) => Promise<A>,
-  signal?: AbortSignal
-) => Promise<TreeListingResult>;
+  read: <A>(attempt: (signal: AbortSignal) => Promise<A>) => Effect.Effect<A, ArtifactsError>
+) => Effect.Effect<TreeListingResult, ArtifactsError>;
 
 /** The binding and REST transports' tree listings, which the engine uses for `listFilePaths`. */
 const treeListings = new WeakMap<ArtifactsTransport, ListTreeFiles>();
