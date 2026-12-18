@@ -10,8 +10,15 @@ export function artifactsPath(segments: ReadonlyArray<string>, filePath?: string
 
 /** Artifacts' repo name rule (docs/artifacts-api.md, Repos); others are `400 10101`. */
 export const REPO_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-/** The namespace names the SDK routes accept. */
-export const NAMESPACE_NAME_RE = /^[a-zA-Z0-9]([a-zA-Z0-9._-]*[a-zA-Z0-9._])?$/;
+/** Local bindings may also have a one-character alias. */
+export const NAMESPACE_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/;
+
+/** Physical names, including account-level creation, must be 2–63 characters. */
+export function namespaceError(value: unknown): ArtifactsError | undefined {
+  if (typeof value === 'string' && value.length >= 2 && NAMESPACE_NAME_RE.test(value)) {return undefined;}
+  const message = 'Invalid namespace name. Use 2–63 letters, digits, dots, underscores or hyphens, starting with a letter or digit.';
+  return createArtifactsError(message, 400, [{ code: 10_101, message }]);
+}
 
 /** Backslashes and control characters (C0, DEL) never belong in a name, ref or path. */
 function hasUnsafeChar(value: string): boolean {

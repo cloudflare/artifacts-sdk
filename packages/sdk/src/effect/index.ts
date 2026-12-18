@@ -16,7 +16,7 @@ import {
   assertKnownOptions,
   unknownOptionError,
 } from '../options.js';
-import { NAMESPACE_NAME_RE, artifactsPath, unsafeRequestError } from '../paths.js';
+import { NAMESPACE_NAME_RE, artifactsPath, namespaceError, unsafeRequestError } from '../paths.js';
 import { SDK_PATHS_RESOURCE, filePathsQuery } from '../file-paths-route.js';
 import { SDK_FROM_TEMPLATE_RESOURCE, SDK_REFS_ACTION, TEMPLATE_NEEDS_ALLOW_LIST } from '../refs.js';
 import { LIST_SCAN_MAX_REPOS, normalizeSearchTerm } from '../repo-search.js';
@@ -832,13 +832,15 @@ export function makeArtifactsEffectClient(
     });
 
   const createNamespace: ArtifactsEffectClient['createNamespace'] = (params) =>
-    withKnownOptions('createNamespace', params, ['namespace', 'jurisdiction'], () =>
-      requestEffect<ArtifactNamespace>({
+    withKnownOptions('createNamespace', params, ['namespace', 'jurisdiction'], () => {
+      const invalid = namespaceError(params.namespace);
+      if (invalid) {return Effect.fail(invalid);}
+      return requestEffect<ArtifactNamespace>({
         method: 'POST',
         path: artifactsPath(['namespaces']),
         body: { namespace: params.namespace, jurisdiction: params.jurisdiction },
-      }).pipe(Effect.map((res) => res.data))
-    );
+      }).pipe(Effect.map((res) => res.data));
+    });
 
   const getNamespace: ArtifactsEffectClient['getNamespace'] = (namespace) =>
     requestEffect<ArtifactNamespace>({

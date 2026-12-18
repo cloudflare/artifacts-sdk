@@ -1,6 +1,6 @@
 import { ArtifactsError, createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
-import { artifactsPath } from './paths.js';
+import { artifactsPath, namespaceError } from './paths.js';
 import { LIST_REFS_PAGE_SIZE, REFS_TOKEN_TTL_SECONDS, createRefsReader } from './refs.js';
 import {
   LIST_MAX_LIMIT,
@@ -191,6 +191,12 @@ export function createCloudflareTransport(
       const parsed = parseArtifactsRequest(req);
       if (!('resource' in parsed)) {
         throw parsed;
+      }
+      if ('namespace' in parsed || parsed.method === 'POST') {
+        const name = 'namespace' in parsed ? parsed.namespace :
+          req.body && typeof req.body === 'object' && 'namespace' in req.body ? req.body.namespace : undefined;
+        const invalid = namespaceError(name);
+        if (invalid) {throw invalid;}
       }
       const canonical = { ...req, path: parsed.path };
       if (parsed.resource === 'repos' && parsed.method === 'GET' && typeof req.query?.search === 'string') {
