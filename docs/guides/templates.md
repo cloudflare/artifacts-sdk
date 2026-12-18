@@ -104,7 +104,7 @@ function NewRepo({ onCreated }: { onCreated: (repo: string, branch: string | nul
         if (!starter) return;
         try {
           const result = await create.mutate({ repo: name, template: starter });
-          onCreated(result.repo.name, result.defaultBranch);
+          if (result.outcome === 'confirmed') onCreated(result.repo.name, result.defaultBranch);
         } catch {
           // `create.failure` and `create.error` below say what went wrong.
         }
@@ -120,6 +120,7 @@ function NewRepo({ onCreated }: { onCreated: (repo: string, branch: string | nul
       <button disabled={!starter || !name || create.isPending}>
         {create.phase === 'importing' ? 'Copying the template…' : 'Create repo'}
       </button>
+      {create.data && create.data.outcome !== 'confirmed' && <p>Check the existing repository before continuing.</p>}
       {create.failure === 'name_taken' && <p>That name is taken.</p>}
       {create.failure === 'still_importing' && <p>Still importing. Open the repo in a minute.</p>}
       {create.failure === 'too_large' && <p>This repo is over 40 MB: set depth: 1.</p>}
@@ -141,10 +142,18 @@ function NewRepo({ onCreated }: { onCreated: (repo: string, branch: string | nul
 
 ## 5. Open the new repo on its real branch
 
-`createFromTemplate` returns `{ repo, defaultBranch, template }`. Open
-`defaultBranch`, not `repo.default_branch`: `defaultBranch` comes from the
-repo's git `HEAD` (for `cloudflare/worker-template` that is `master`), while
-`repo.default_branch` may say `main`.
+Check `result.outcome` before acting on the new repo. Only `'confirmed'`
+means the server received the import acknowledgement and verified the
+resulting repository identity. A lost reply can leave a matching repo with
+`'unconfirmed'` ownership on a direct client. A competing import can have
+the same source. The proxy returns 409 in this case and withholds the
+repository. Inspect it through a separately authorized read.
+An older proxy can omit this field. In either case, verify the repo before
+writing to it. The returned `template` describes the request.
+
+Use `defaultBranch` from Git HEAD. Stored `repo.default_branch` can differ.
+`refsStatus` distinguishes `'available'`, `'empty'` and `'unavailable'`.
+Retry a failed ref read separately. Never repeat an import to retrieve refs.
 
 ## Without a proxy
 
@@ -171,13 +180,14 @@ once with a 400 that names `engine: { allowTemplateUrl: { hosts } }`.
 The import request blocks until the copy is done. While it runs, every other
 route on that repo answers `409` with code `10302` and `Retry-After: 5`; every
 SDK read waits that out for up to `engine.importWaitMs` (120 s), asking again
-at most once a second and at most 60 times. If the import
-request itself times out (502, 504 or a dropped connection), `createFromTemplate`
-looks for the repo before it fails, and counts it as a success only when it is
-this import: the name must be free before the import starts (else `409 10201`
-at once), and the repo found afterwards must have the template URL as its
-`source` (else a `409` that names the source it found). If reading the branches fails once the
-repo exists, it still succeeds, with `defaultBranch: null`. In our 2026-12-08
+at most once a second and at most 60 times. If the import request itself
+times out (502, 504 or a dropped connection), the SDK reads the repo
+without replaying the write. It rejects a name already taken before the
+import or contradictory evidence afterwards (source, write policy or an
+observed branch after a timeout) with 409. The SDK cannot prove import
+depth or who created a matching repo from these observations.
+
+In our 2026-12-08
 measurements, small public repos imported in about 3 to 4 s, and a 24 MB
 monorepo with `depth: 1` in about 4 s. Remotes over 40 MB need `depth`.
 

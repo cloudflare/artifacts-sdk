@@ -709,6 +709,11 @@ function serveTemplates(transport: ArtifactsTransport, allowTemplateUrl: AllowTe
       return jsonError(error.status, error.message);
     }
     const data = await Effect.runPromise(client.createFromTemplate(namespace, repo, params), { signal });
+    // Permission to create a repository does not confer permission to inspect
+    // a competing writer's repo. Its own GET must go through the read policy.
+    if (data.outcome !== 'confirmed') {
+      return jsonError(409, 'Import unconfirmed. Check the existing repository before trying again.');
+    }
     return { data };
   };
 }

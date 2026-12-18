@@ -287,7 +287,8 @@ function oldestFirst(commits: ReadonlyArray<ArtifactCommit>): Array<ArtifactComm
 }
 
 function remoteKey(url: string): string {
-  return url.replace(/\.git$/, '').replace(/\/$/, '').toLowerCase();
+  // Git paths can be case sensitive. Only URL hosts are case insensitive.
+  return url.replace(/^(https?:\/\/[^/]+)/i, (host) => host.toLowerCase()).replace(/\/$/, '').replace(/\.git$/, '');
 }
 
 /** Whether a repo's `source` (`git:<url>.git`) is an import of `url`. */
@@ -2187,6 +2188,7 @@ export function makeArtifactsEffectClient(
         const imported = yield* Effect.result(
           importRepo(namespace, repo, { url: template.url, branch: template.branch, depth: template.depth, readOnly: params.readOnly })
         );
+        let info: ArtifactRepo;
         if (imported._tag === 'Failure') {
           const error = imported.failure;
           // A gateway timeout or dropped connection can come back while the import
@@ -2199,23 +2201,37 @@ export function makeArtifactsEffectClient(
           if (found._tag === 'Failure') {
             return yield* Effect.fail(error);
           }
-          // The name was free a moment ago; a repo there now from another source
-          // was made by someone else, not by this import.
-          if (!isImportOf(found.success.source, template.url)) {
-            return yield* Effect.fail(
-              createArtifactsError(
-                `The import into "${repo}" failed (${error.message}), and "${repo}" now holds a repo from ${found.success.source ?? 'no import'}, not ${template.url}`,
-                409,
-                [{ code: 10_201, message: 'Repository already exists' }]
-              )
-            );
+          // A free name and a matching source cannot prove who won the race.
+          info = found.success;
+          if (!isImportOf(info.source, template.url)) {
+            return yield* Effect.fail(createArtifactsError(
+              `Repository "${repo}" now exists with a different source`, 409, [{ code: 10_201, message: 'Repository already exists' }]
+            ));
           }
+        } else {
+          info = yield* getRepo(namespace, repo);
         }
-        const info = yield* getRepo(namespace, repo);
-        // The repo exists now, so a failed branch read is not a failed import:
-        // the caller opens the repo and reads its branches there.
+        const confirmed = imported._tag === 'Success';
+        const conflict = () => createArtifactsError(
+          `Repository "${repo}" does not match the requested import`, 409, [{ code: 10_201, message: 'Conflicting import' }]
+        );
+        if (info.name !== repo || info.read_only !== (params.readOnly ?? false) ||
+          (imported._tag === 'Success' && imported.success.id !== info.id)) {
+          return yield* Effect.fail(conflict());
+        }
+        // The real branch comes from git HEAD. Stored metadata can be 'main'
+        // even for an import whose actual default is 'master'.
         const refs = yield* Effect.result(listRefs(namespace, repo));
-        return { repo: info, defaultBranch: refs._tag === 'Success' ? refs.success.defaultBranch : null, template };
+        const observed = refs._tag === 'Success' ? refs.success : undefined;
+        if (!confirmed && template.branch && observed && observed.defaultBranch !== template.branch) {
+          return yield* Effect.fail(conflict());
+        }
+        const empty = observed && !observed.defaultBranch && !observed.branches.length && !observed.tags.length;
+        return {
+          repo: info, defaultBranch: observed?.defaultBranch ?? null, template,
+          outcome: confirmed ? 'confirmed' as const : 'unconfirmed' as const,
+          refsStatus: !observed ? 'unavailable' as const : empty ? 'empty' as const : 'available' as const,
+        };
       });
     }, { dataObject: true });
 

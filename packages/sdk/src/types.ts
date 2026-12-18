@@ -250,6 +250,10 @@ export interface CreateFromTemplateParams extends ArtifactsTemplate {
 }
 
 export interface CreateFromTemplateResult {
+  /** Only 'confirmed' proves the import was acknowledged. Older proxies omit this. */
+  outcome?: 'confirmed' | 'unconfirmed';
+  /** A failed ref read is different from an empty repo. Older proxies omit this. */
+  refsStatus?: 'available' | 'empty' | 'unavailable';
   repo: ArtifactRepo;
   /**
    * The branch git `HEAD` points to after the import, from `refs()`. Use it,
@@ -258,7 +262,7 @@ export interface CreateFromTemplateResult {
    * import worked: open the repo and let `useRefs` read them.
    */
   defaultBranch: string | null;
-  /** The template as imported, after `parseArtifactsTemplate`. */
+  /** The requested template, after `parseArtifactsTemplate`. */
   template: ArtifactsTemplate;
 }
 
