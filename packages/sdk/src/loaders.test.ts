@@ -206,6 +206,10 @@ describe('createArtifactsLoaders', () => {
     await expect(loaders.repos({ namespaces: ['nope'], offset: 0 })).rejects.toBeInstanceOf(ArtifactsNotFoundError);
     const partial = await loaders.repos({ namespaces: ['acme', 'beta'], offset: 0 });
     expect(partial.items.map((repo) => repo.namespace)).toEqual(['acme', 'acme']);
+    expect(partial).toMatchObject({ partial: true });
+    expect(partial).not.toHaveProperty('errors');
+    const empty = await loaders.searchRepos({ namespaces: ['acme', 'beta'], query: 'missing-repo', offset: 0 });
+    expect(empty).toEqual({ items: [], hasMore: false, partial: true });
   });
 
   it('lists the files found so far, truncated, on a commit past the diff\'s 2,000 tree reads or 20,000 changed files', async () => {

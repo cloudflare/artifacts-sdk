@@ -408,7 +408,6 @@ function repoComparator(params: ListReposAcrossParams): (a: ArtifactRepoListItem
     a.name.localeCompare(b.name);
 }
 
-
 export interface ArtifactsEffectClient {
   readonly clearObjectCache: () => void;
   /**
@@ -900,7 +899,7 @@ export function makeArtifactsEffectClient(
             state.done = done;
           }
           if (failed) {
-            state.failed = { status: failed.status, message: failed.message };
+            state.failed = { status: failed.status, message: 'Namespace unavailable' };
           }
           return state;
         });
@@ -1009,7 +1008,9 @@ export function makeArtifactsEffectClient(
           return s.state;
         }
         if (s.error) {
-          return { namespace, skip: 0, failed: { status: s.error.status, message: s.error.message } };
+          // Cursors may reach a UI or logs. Keep upstream diagnostics only
+          // on the error returned directly to this caller.
+          return { namespace, skip: 0, failed: { status: s.error.status, message: 'Namespace unavailable' } };
         }
         if (s.buffer.length > 0) {
           return { namespace, cursor: s.pageCursor, skip: s.consumed };
@@ -1043,6 +1044,7 @@ export function makeArtifactsEffectClient(
       return {
         items,
         hasMore,
+        ...(errors.length > 0 && { partial: true }),
         cursor: hasMore
           ? encodeAcrossCursor(totalCount === undefined ? { v: 1, key, states: nextStates } : { v: 1, key, states: nextStates, totalCount })
           : undefined,

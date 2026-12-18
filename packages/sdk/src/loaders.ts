@@ -146,8 +146,8 @@ export interface ArtifactsLoaders {
    * namespace). Pass a non-empty `query` to search across the scope before
    * paging, with `totalCount`. Page with `cursor`; `offset` is not read. When
    * every namespace in scope fails, rejects with the most telling error (a
-   * 401/403, else a 404); when only some fail, their repos are left out without
-   * an error, since a page has no field for it.
+   * 401/403, else a 404). When some fail the page carries `partial: true`
+   * without error details. Retry without a cursor to include those scopes.
    */
   repos: ArtifactsLoader<PaginatedResult<ArtifactLoadedRepo>, ArtifactsReposArgs & ArtifactsPageArgs>;
   /** One page of matching repos, with `totalCount`. `hasMore` only when another match exists. Fails like `repos`. */
@@ -240,6 +240,7 @@ function toRepoPage(page: ReposAcrossPage): PaginatedResult<ArtifactLoadedRepo> 
   return {
     items,
     hasMore: page.hasMore,
+    ...(page.partial && { partial: true }),
     ...(page.cursor !== undefined && { cursor: page.cursor }),
     ...(page.totalCount !== undefined && { totalCount: page.totalCount }),
   };
