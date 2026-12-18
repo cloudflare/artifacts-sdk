@@ -162,7 +162,7 @@ export function toArtifactsError(cause: unknown): ArtifactsError {
   if (cause instanceof ArtifactsError) {return cause;}
   const message = cause instanceof Error ? cause.message : String(cause);
   const error = new ArtifactsError(message, { status: 0 });
-  error.cause = cause;
+  Object.defineProperty(error, 'cause', { value: cause });
   return error;
 }
 

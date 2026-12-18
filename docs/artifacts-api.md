@@ -89,7 +89,7 @@ hex characters. Anything else, including upper case or short hashes, is
 
 `tree/:hash` lists one folder. A whole tree comes from REST
 `GET …/repos/:repo/tree?ref&path&recursive=true&limit&max_depth&cursor` (API
-token only; a repo token is `401`) or binding `readTreeAtPath({ ref, path,
+token only; a repo token is `401`) or binding `readTree({ ref, path,
 recursive: true, limit, maxDepth, cursor })`:
 
 - It answers `{ treeHash, path, truncated, entries: [{ name, mode, hash,
@@ -109,8 +109,9 @@ The SDK's `listFilePaths` on a binding or API token pages that listing,
 1,000 entries a read, at the commit hash a ref resolves to, and puts the
 paths in the same order as a folder walk (folders first, then by name). It
 walks one folder a read instead for a tree hash, and where the listing is
-missing or cannot say what the walk would: on the local simulator (its repo
-has no `readTreeAtPath`), on a deploy without it (binding `TypeError` "The
+missing or incomplete. It accepts the legacy `readTreeAtPath` alias and
+the native options overload. It falls back on a deploy without either
+(binding `TypeError` "The
 RPC receiver does not implement the method", REST plain-text `404 Not
 Found`), during a rollout between versions (`UPSTREAM_UNAVAILABLE`, REST
 `503`), when a folder has no listed entries (a skipped subtree), or when
