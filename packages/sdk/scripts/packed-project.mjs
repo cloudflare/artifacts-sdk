@@ -14,7 +14,7 @@ export const packedDeps = (name) => resolve(import.meta.dirname, 'packed-deps', 
  * Makes the project and returns its folder. `deps` is a packed-deps/* folder:
  * its `dependencies` are linked by name.
  */
-export function packedProject(tarball, deps) {
+export function packedProject(tarball, deps, only) {
   const dir = mkdtempSync(join(tmpdir(), 'artifacts-sdk-packed-'));
   const modules = join(dir, 'node_modules');
   const sdk = join(modules, '@cloudflare', 'artifacts');
@@ -23,6 +23,7 @@ export function packedProject(tarball, deps) {
   execFileSync('tar', ['-xzf', tarball, '-C', sdk, '--strip-components=1']);
   const manifest = JSON.parse(readFileSync(join(deps, 'package.json'), 'utf8'));
   for (const name of Object.keys(manifest.dependencies)) {
+    if (only && !only.includes(name)) {continue;}
     const link = join(modules, name);
     mkdirSync(dirname(link), { recursive: true });
     // The real folder, so a package's own dependencies resolve next to it, and

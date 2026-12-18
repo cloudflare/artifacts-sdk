@@ -51,6 +51,25 @@ try {
     execFileSync('pnpm', ['pack', '--pack-destination', packDir], { cwd: pkgRoot, stdio: 'ignore' });
     tarball = join(packDir, readdirSync(packDir).find((file) => file.endsWith('.tgz')) ?? '');
   }
+  // Exercise the actual tarball with only its declared runtime dependency.
+  const core = packedProject(tarball, packedDeps('react-19'), ['effect']);
+  dirs.push(core);
+  execFileSync('node', ['--input-type=module', '-e', `
+    import { createArtifactsClient } from '@cloudflare/artifacts';
+    import { createArtifactsStore, createArtifactsQueries } from '@cloudflare/artifacts/store';
+    import { createMockArtifactsTransport } from '@cloudflare/artifacts/mock';
+    import { makeArtifactsEffectClient } from '@cloudflare/artifacts/effect';
+    import { Effect } from 'effect';
+    import assert from 'node:assert/strict';
+    const transport = createMockArtifactsTransport({ latencyMs: 0 });
+    const client = createArtifactsClient({ transport });
+    const store = createArtifactsStore({ client });
+    const query = createArtifactsQueries(client).repo('acme-agents', 'agent-checkout-app');
+    const result = await store.fetch(query);
+    const direct = await Effect.runPromise(makeArtifactsEffectClient(transport).getRepo('acme-agents', 'agent-checkout-app'));
+    assert.deepEqual(result, direct);
+    store.dispose();
+  `], { cwd: core, stdio: 'inherit' });
   for (const deps of ['react-19', 'react-18']) {
     const dir = packedProject(tarball, packedDeps(deps));
     dirs.push(dir);

@@ -1,0 +1,29 @@
+{
+  "name": "artifacts-sdk-consumer-checks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc && tsc --noEmit --strict --module esnext --target es2022 --moduleResolution bundler --exactOptionalPropertyTypes --skipLibCheck kumo-consumer.ts && node alchemy.mjs && node session.mjs && node overlap.mjs && node tree.mjs"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@cloudflare/artifacts": "file:./sdk.tgz",
+    "@cloudflare/kumo": "2.22.0",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@effect/platform-node": "4.2.1",
+    "@phosphor-icons/react": "2.1.10",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.1",
+    "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
+    "miniflare": "5.20261216.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -13,6 +13,7 @@
     "test": "pnpm --filter @cloudflare/artifacts test && pnpm --filter @examples/artifacts-explorer test && pnpm --filter artifacts-starter test && pnpm --filter @scenarios/artifacts-sdk test:unit && node --test .github/scripts/release-label.test.mjs",
     "test:dev": "pnpm --filter @cloudflare/artifacts test:dev",
     "check:name": "node scripts/check-package-name.mjs",
+    "check:consumers": "pnpm build:sdk && node scripts/check-consumers.mjs",
     "check:docs": "pnpm build:sdk && node scripts/check-doc-snippets.mjs",
     "check:linux-install": "bash scripts/check-linux-install.sh",
     "check:repro": "pnpm --filter @cloudflare/artifacts check:repro",

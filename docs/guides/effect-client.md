@@ -110,3 +110,18 @@ on REST, and reuse one client so its caches help.
 
 - [Proxy from a Worker](proxy-worker.md)
 - [Artifacts API behaviour](../artifacts-api.md)
+
+## Alchemy v2
+
+The [Worker example](https://github.com/cloudflare/artifacts-sdk/blob/main/scenarios/compat/worker.ts)
+uses `@alchemy.run/cloudflare` 2.0.0-beta.88. Declare
+`Artifacts.Namespace` in the stack, acquire `Artifacts.ReadWriteNamespace`
+with `Artifacts.ReadWriteNamespaceBinding`, and resolve `yield* client.raw`
+inside the request. Keep the namespace from the marker alongside the
+binding. Wrap it with `createBindingTransport` and set `refsFallback: 'none'`
+to prevent token minting during reads.
+
+The example shows both `makeArtifactsEffectClient` and a Layer for programs
+that require `ArtifactsService`. Keep authorization in the Worker. Never
+hand the raw binding to a browser or an agent. The SDK owns disposal of
+the temporary repo handles it opens. Alchemy remains an application dependency.
