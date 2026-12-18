@@ -1,4 +1,13 @@
 import { Context, Effect, Layer } from 'effect';
+import { restrictTransport } from '../access.js';
+import {
+  ArtifactsReader,
+  ArtifactsWriter,
+  ArtifactsTokenIssuer,
+  readerService,
+  writerService,
+  tokenIssuerService,
+} from './capabilities.js';
 import { blobText, sortTreeEntries } from '../diff.js';
 import { ArtifactsError, ArtifactsRefNotFoundError, createArtifactsError, overBudget, overMaxBytes, toArtifactsError } from '../errors.js';
 import {
@@ -1988,3 +1997,23 @@ export const makeTransportLayer = (transport: ArtifactsTransport) =>
 
 export const makeProxyTransportLayer = (options: ProxyTransportOptions) =>
   Layer.succeed(ArtifactsTransportService, createProxyTransport(options));
+
+export { ArtifactsReader, ArtifactsWriter, ArtifactsTokenIssuer };
+
+/** Supply only this layer to a consumer that needs repository data. */
+export const makeArtifactsReaderLayer = (options?: Omit<ArtifactsEngineOptions, 'allowTemplateUrl'>) =>
+  Layer.effect(ArtifactsReader, Effect.map(ArtifactsTransportService, (transport) =>
+    readerService(makeArtifactsEffectClient(restrictTransport(transport, 'reader'), options))
+  ));
+
+/** Namespace and repository mutations. Creation receipts omit credentials. */
+export const makeArtifactsWriterLayer = (options?: ArtifactsEngineOptions) =>
+  Layer.effect(ArtifactsWriter, Effect.map(ArtifactsTransportService, (transport) =>
+    writerService(makeArtifactsEffectClient(restrictTransport(transport, 'writer'), options))
+  ));
+
+/** Explicit token creation, listing and revocation. */
+export const makeArtifactsTokenIssuerLayer = (options?: Omit<ArtifactsEngineOptions, 'allowTemplateUrl'>) =>
+  Layer.effect(ArtifactsTokenIssuer, Effect.map(ArtifactsTransportService, (transport) =>
+    tokenIssuerService(makeArtifactsEffectClient(restrictTransport(transport, 'tokens'), options))
+  ));

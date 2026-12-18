@@ -5,7 +5,7 @@ import { provide as provideLayer } from 'effect/Layer';
 import { createProxyTransport } from '@cloudflare/artifacts';
 import { createReadOnlyArtifactsClient } from '@cloudflare/artifacts/server';
 import type { ArtifactCommit, PaginatedResult } from '@cloudflare/artifacts';
-import { ArtifactsService, makeArtifactsLayer, makeProxyTransportLayer } from '@cloudflare/artifacts/effect';
+import { ArtifactsReader, makeArtifactsReaderLayer, makeProxyTransportLayer } from '@cloudflare/artifacts/effect';
 import { SCENARIO_USER_HEADER, createScenarioHandler } from './scenarioServer';
 
 /** A server-side job (CI bot, cron Worker) that writes release notes from a repo's history. */
@@ -44,11 +44,11 @@ test('Promise client: release notes between the first and latest commit', async 
 });
 
 test('Effect client: paginates a 250-commit history', async () => {
-  const layer = makeArtifactsLayer().pipe(
+  const layer = makeArtifactsReaderLayer().pipe(
     provideLayer(makeProxyTransportLayer({ baseUrl: 'http://backend.local/api/artifacts', fetch: inProcessFetch('alice') }))
   );
   const program = gen(function* () {
-    const artifacts = yield* ArtifactsService;
+    const artifacts = yield* ArtifactsReader;
     const pages: ArtifactCommit[] = [];
     let ref: string | undefined;
     while (pages.length < 1000) {
@@ -67,11 +67,11 @@ test('Effect client: paginates a 250-commit history', async () => {
 });
 
 test('a reader pinned to history keeps its file list and bytes when a newer revision opens', async () => {
-  const layer = makeArtifactsLayer().pipe(
+  const layer = makeArtifactsReaderLayer().pipe(
     provideLayer(makeProxyTransportLayer({ baseUrl: 'http://backend.local/api/artifacts', fetch: inProcessFetch('alice') }))
   );
   const run = gen(function* () {
-    const sdk = yield* ArtifactsService;
+    const sdk = yield* ArtifactsReader;
     const { items } = yield* sdk.listCommits('tenant-a', 'storefront');
     const old = items.at(-1);
     const head = items[0];
