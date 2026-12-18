@@ -2785,6 +2785,31 @@ describe('refs from the ref list', () => {
     expect(advertised).toEqual(listed);
   });
 
+  it('native-only refs never mint a Git token, even when a binding was used with fallback', async () => {
+    const createToken = vi.fn(async () => ({ id: 't', plaintext: 'art_read', scope: 'read' as const, expiresAt: '' }));
+    const binding = refsBinding({ createToken });
+    const url = 'https://app.test/namespaces/_default/repos/app/_sdk/refs';
+    const git = vi.fn(async () => new Response(refsFixture().advertisement));
+    vi.stubGlobal('fetch', git);
+    try {
+      expect((await handleArtifacts(new Request(url), { binding })).status).toBe(200);
+      const nativeOnly = { binding, refsFallback: 'none' as const };
+      expect((await handleArtifacts(new Request(url), nativeOnly)).status).toBe(503);
+      expect(createToken).toHaveBeenCalledTimes(1);
+      expect(git).toHaveBeenCalledTimes(1);
+      const handler = createArtifactsHandler({ namespaces: { ns: binding }, authorize: allowAll, refsFallback: 'none' });
+      expect((await handler(new Request(url.replace('_default', 'ns')))).status).toBe(503);
+      expect(createToken).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const rest = vi.fn<typeof fetch>(async () => new Response('unavailable', { status: 503 }));
+    const transport = createCloudflareTransport({ accountId: 'test', apiToken: 'test', refsFallback: 'none', fetch: rest });
+    await expect(createArtifactsClient({ transport, engine: { maxRetries: 0 } }).listRefs('ns', 'app')).rejects.toMatchObject({ status: 503 });
+    expect(rest).toHaveBeenCalledTimes(1);
+    expect(rest.mock.calls[0]?.[1]?.method).toBe('GET');
+  });
+
   it('a binding reads info/refs when listRefs is missing or mid-rollout, and fails on any other error', async () => {
     const { advertisement } = refsFixture();
     const outcomes = [];

@@ -10,6 +10,7 @@ import {
   pageRepoMatches,
   scanRepoPages,
 } from './repo-search.js';
+import type { RefsPolicy } from './refs.js';
 import { parseArtifactsRequest } from './routes.js';
 import { buildQueryString, executeFetch, isJsonErrorResponse, readCreatedToken } from './transport.js';
 import type { ArtifactsTransport, TransportRequest, TransportResponse } from './transport.js';
@@ -31,7 +32,7 @@ function isRouteMissing(error: unknown): boolean {
   return error instanceof ArtifactsError && (error.status === 503 || (error.status === 404 && !isJsonErrorResponse(error)));
 }
 
-export interface CloudflareTransportOptions {
+export interface CloudflareTransportOptions extends RefsPolicy {
   accountId: string;
   apiToken: string;
   /** Defaults to `https://api.cloudflare.com/client/v4`. */
@@ -51,7 +52,7 @@ export interface CloudflareTransportOptions {
 export function createCloudflareTransport(
   options: CloudflareTransportOptions
 ): ArtifactsTransport {
-  assertKnownOptions('createCloudflareTransport', options, ['accountId', 'apiToken', 'baseUrl', 'fetch']);
+  assertKnownOptions('createCloudflareTransport', options, ['accountId', 'apiToken', 'baseUrl', 'fetch', 'refsFallback']);
   const baseUrl = (options.baseUrl ?? 'https://api.cloudflare.com/client/v4').replace(/\/$/, '');
   const prefix = `${baseUrl}/accounts/${encodeURIComponent(options.accountId)}/artifacts`;
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -62,6 +63,7 @@ export function createCloudflareTransport(
 
   /** The SDK-only refs route: `GET …/refs`, or git `info/refs` with a 60 s read token where REST has no `/refs`. */
   const readRefs = createRefsReader({
+    refsFallback: options.refsFallback,
     listPage: async (namespace, repo, cursor, signal) => {
       try {
         const page = await send<{ head?: { target?: string | null } | null; refs: Array<{ name: string; hash: string; peeled_hash?: string }> }>({

@@ -30,6 +30,8 @@
  *   envelope, with a generic message and logs the detail, so the browser never
  *   sees server internals; Artifacts' 4xx error envelopes pass as sent
  */
+import { refsFallbackOf } from '../refs.js';
+import type { RefsPolicy } from '../refs.js';
 import { createBindingTransport } from '../binding.js';
 import type { ArtifactsWorkerBinding } from '../binding.js';
 import { Effect } from 'effect';
@@ -247,7 +249,7 @@ function isResponseObject(verdict: AuthorizeResult): verdict is Response {
   );
 }
 
-interface ApiTokenUpstream {
+interface ApiTokenUpstream extends RefsPolicy {
   accountId: string;
   apiToken: string;
   /** Cloudflare API base URL. Defaults to `https://api.cloudflare.com/client/v4`. */
@@ -257,7 +259,7 @@ interface ApiTokenUpstream {
 
 export type ArtifactsHandlerUpstream =
   | ApiTokenUpstream
-  | {
+  | (RefsPolicy & {
       /**
        * Workers bindings keyed by the namespace each is bound to
        * (`{ 'acme-agents': env.ARTIFACTS }`). No API token needed. Account-wide
@@ -266,7 +268,7 @@ export type ArtifactsHandlerUpstream =
       namespaces: Record<string, ArtifactsWorkerBinding>;
       /** Used only to read git `info/refs` for the refs route where a binding has no `listRefs`. Defaults to the global `fetch`. */
       fetch?: typeof fetch;
-    }
+    })
   | {
       /** Any SDK transport, such as `createMockArtifactsTransport()` for tests and demos. */
       transport: ArtifactsTransport;
@@ -1112,6 +1114,7 @@ const HANDLER_OPTION_KEYS = [
   'apiToken',
   'apiBaseUrl',
   'fetch',
+  'refsFallback',
   'namespaces',
   'transport',
   'basePath',
@@ -1175,6 +1178,9 @@ type ProxyOptions = ArtifactsHandlerOptions extends infer O ? (O extends unknown
  * first request.
  */
 function assertHandlerSetup(options: ProxyOptions, who: string): void {
+  if ('transport' in options && 'refsFallback' in options) {
+    throw new TypeError('Set refsFallback on the transport when providing a custom transport');
+  }
   for (const hook of ['filterRepos', 'filterNamespaces'] as const) {
     if (options[hook] !== undefined && typeof options[hook] !== 'function') {
       fail(who, `\`${hook}\` must be a function (request, list, route) that returns the visible items, not ${describeValue(options[hook])}`, '2-write-authorize');
@@ -1279,9 +1285,10 @@ function createProxy(options: ProxyOptions, authorize: AuthorizeCheck, who: Prox
           apiToken: options.apiToken,
           baseUrl: options.apiBaseUrl,
           fetch: options.fetch,
+          refsFallback: options.refsFallback,
         })
       : 'namespaces' in options
-        ? createBindingTransport({ namespaces: options.namespaces, fetch: options.fetch })
+        ? createBindingTransport({ namespaces: options.namespaces, fetch: options.fetch, refsFallback: options.refsFallback })
         : options.transport;
   const forwardTemplates = options.allowTemplateUrl ? serveTemplates(upstream, options.allowTemplateUrl) : null;
   const hideRepoCounts = options.filterRepos !== undefined;
@@ -1671,7 +1678,7 @@ function createProxy(options: ProxyOptions, authorize: AuthorizeCheck, who: Prox
  * Without `authorize`, anyone who can reach the route can read every repo in
  * these bindings: mount it behind your app's own access check.
  */
-export interface HandleArtifactsOptions {
+export interface HandleArtifactsOptions extends RefsPolicy {
   /**
    * The binding for requests without a namespace: the client's and the
    * loaders' default, sent as `/namespaces/_default/…`.
@@ -1701,21 +1708,22 @@ export interface HandleArtifactsOptions {
   filterRepos?: ArtifactsHandlerOptions['filterRepos'];
 }
 
-const HANDLE_OPTION_KEYS = ['binding', 'bindings', 'authorize', 'basePath', 'filterRepos'];
+const HANDLE_OPTION_KEYS = ['binding', 'bindings', 'authorize', 'basePath', 'filterRepos', 'refsFallback'];
 
 /** One paths engine per binding and name, so each tree's file list outlives the request. */
 const bindingPathsEngines = new WeakMap<ArtifactsWorkerBinding, Map<string, ArtifactsEffectClient>>();
 
-function pathsEngineOf(binding: ArtifactsWorkerBinding, namespace: string): ArtifactsEffectClient {
+function pathsEngineOf(binding: ArtifactsWorkerBinding, namespace: string, fallback: 'none' | 'git'): ArtifactsEffectClient {
   let byName = bindingPathsEngines.get(binding);
   if (!byName) {
     byName = new Map();
     bindingPathsEngines.set(binding, byName);
   }
-  let engine = byName.get(namespace);
+  const key = `${fallback}:${namespace}`;
+  let engine = byName.get(key);
   if (!engine) {
-    engine = filePathsEngine(bindingTransportFor(binding, namespace));
-    byName.set(namespace, engine);
+    engine = filePathsEngine(bindingTransportFor(binding, namespace, fallback));
+    byName.set(key, engine);
   }
   return engine;
 }
@@ -1723,16 +1731,17 @@ function pathsEngineOf(binding: ArtifactsWorkerBinding, namespace: string): Arti
 /** One binding transport per binding and name, so its refs read tokens (where a binding has no `listRefs`) outlive the request. */
 const bindingTransports = new WeakMap<ArtifactsWorkerBinding, Map<string, ArtifactsTransport>>();
 
-function bindingTransportFor(binding: ArtifactsWorkerBinding, namespace: string): ArtifactsTransport {
+function bindingTransportFor(binding: ArtifactsWorkerBinding, namespace: string, fallback: 'none' | 'git'): ArtifactsTransport {
   let byName = bindingTransports.get(binding);
   if (!byName) {
     byName = new Map();
     bindingTransports.set(binding, byName);
   }
-  let transport = byName.get(namespace);
+  const key = `${fallback}:${namespace}`;
+  let transport = byName.get(key);
   if (!transport) {
-    transport = createBindingTransport({ namespaces: { [namespace]: binding } });
-    byName.set(namespace, transport);
+    transport = createBindingTransport({ namespaces: { [namespace]: binding }, refsFallback: fallback });
+    byName.set(key, transport);
   }
   return transport;
 }
@@ -1792,7 +1801,8 @@ function repoInfoCacheOf(binding: ArtifactsWorkerBinding): RepoInfoCache {
 export async function handleArtifacts(request: Request, options: HandleArtifactsOptions): Promise<Response> {
   assertKnownOptions('handleArtifacts', options, HANDLE_OPTION_KEYS);
   assertBindings(options);
-  const { binding, bindings = {}, authorize, ...rest } = options;
+  const { binding, bindings = {}, authorize, refsFallback, ...rest } = options;
+  const fallback = refsFallbackOf({ refsFallback });
   const bindingOf = (namespace: string) => (namespace === DEFAULT_NAMESPACE ? binding : Object.hasOwn(bindings, namespace) ? bindings[namespace] : undefined);
   const transport: ArtifactsTransport = {
     request(req) {
@@ -1806,7 +1816,7 @@ export async function handleArtifacts(request: Request, options: HandleArtifacts
         const message = namespace === DEFAULT_NAMESPACE ? 'This proxy has no default Artifacts binding' : `No Artifacts binding is configured for namespace "${namespace}"`;
         throw createArtifactsError(message, 404, [{ code: 10_200, message }]);
       }
-      return bindingTransportFor(target, namespace).request(req);
+      return bindingTransportFor(target, namespace, fallback).request(req);
     },
   };
   const check = authorize === undefined ? allowEveryRead : compileAuthorize(authorize, 'handleArtifacts');
@@ -1822,7 +1832,7 @@ export async function handleArtifacts(request: Request, options: HandleArtifacts
     },
     pathsEngine: (namespace) => {
       const target = bindingOf(namespace);
-      return target && pathsEngineOf(target, namespace);
+      return target && pathsEngineOf(target, namespace, fallback);
     },
   });
   return proxy(request);
