@@ -3,6 +3,9 @@
 Serve Artifacts to your browser app from a Worker, so tokens stay on the
 server and every request passes your own access check.
 
+For server code that reads a binding directly, see
+[read-only clients](read-only.md).
+
 ## Before you begin
 
 - A Worker with an Artifacts binding. In `wrangler.jsonc`:

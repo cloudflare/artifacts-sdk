@@ -1,3 +1,4 @@
+import { checkReadAccess } from './access.js';
 import { ArtifactsError, createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
 import { LIST_REFS_PAGE_SIZE, REFS_TOKEN_TTL_SECONDS, createRefsReader } from './refs.js';
@@ -120,6 +121,19 @@ export interface ArtifactsWorkerBinding {
     target: { name: string; opts?: { description?: string; readOnly?: boolean } };
   }): Promise<ArtifactsBindingCreateResult>;
   delete(name: string): Promise<boolean>;
+}
+
+export type ReadOnlyArtifactsWorkerRepo = Pick<ArtifactsWorkerRepo,
+  'info' | 'readCommit' | 'readTree' | 'readBlob' | 'readFile' | 'log' | 'listRefs' | 'readTreeAtPath' | typeof Symbol.dispose
+>;
+
+/** A binding that can enumerate and open repos. No write or token methods required. */
+export interface ReadOnlyArtifactsWorkerBinding extends Pick<ArtifactsWorkerBinding, 'list'> {
+  get(name: string): Promise<ReadOnlyArtifactsWorkerRepo | null>;
+}
+
+export interface ReadOnlyBindingTransportOptions {
+  namespaces: Record<string, ReadOnlyArtifactsWorkerBinding>;
 }
 
 export interface BindingTransportOptions extends RefsPolicy {
@@ -246,12 +260,13 @@ function queryNumber(query: TransportRequest['query'], key: string): number | un
   return value === undefined ? undefined : Number(value);
 }
 
-async function withRepo<T>(
-  binding: ArtifactsWorkerBinding,
+async function withRepo<R extends ReadOnlyArtifactsWorkerRepo, T>(
+  binding: { get(name: string): Promise<R | null> },
   name: string,
-  action: (repo: ArtifactsWorkerRepo) => Promise<T>
+  action: (repo: R) => Promise<T>
 ): Promise<T> {
   const repo = await binding.get(name);
+  if (!repo) {throw fail(404, 'Repository not found', 10_200);}
   try {
     return await action(repo);
   } finally {
@@ -280,7 +295,7 @@ async function bytes(blob: Blob | null, what: string, req: TransportRequest): Pr
 /** Like REST's `log`: at most 1,000 commits a page. */
 const LOG_MAX_LIMIT = 1000;
 
-async function listRepos(binding: ArtifactsWorkerBinding, req: TransportRequest): Promise<TransportResponse<unknown>> {
+async function listRepos(binding: ReadOnlyArtifactsWorkerBinding, req: TransportRequest): Promise<TransportResponse<unknown>> {
   const limit = queryNumber(req.query, 'limit');
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > LIST_MAX_LIMIT)) {
     throw fail(400, `limit must be a whole number from 1 to ${LIST_MAX_LIMIT}`, 10_100);
@@ -335,7 +350,26 @@ export function pageOfTokens(tokens: Array<ArtifactToken>, req: TransportRequest
  */
 export function createBindingTransport(options: BindingTransportOptions): ArtifactsTransport {
   assertKnownOptions('createBindingTransport', options, ['namespaces', 'fetch', 'refsFallback']);
-  function bindingFor(namespace: string): ArtifactsWorkerBinding {
+  return bindingTransport(options, options.namespaces);
+}
+
+/** Explicitly restrict dispatch even when the supplied binding has write methods. */
+export function createReadOnlyBindingTransport(options: ReadOnlyBindingTransportOptions): ArtifactsTransport {
+  assertKnownOptions('createReadOnlyBindingTransport', options, ['namespaces']);
+  return bindingTransport({ namespaces: options.namespaces, refsFallback: 'none' });
+}
+
+function bindingTransport(
+  options: ReadOnlyBindingTransportOptions & RefsPolicy & { fetch?: typeof fetch },
+  writable?: BindingTransportOptions['namespaces']
+): ArtifactsTransport {
+  function writableBinding(namespace: string): ArtifactsWorkerBinding {
+    const binding = writable && Object.hasOwn(writable, namespace) && writable[namespace];
+    if (!binding) {throw fail(403, 'This binding only permits repository reads');}
+    return binding;
+  }
+
+  function bindingFor(namespace: string): ReadOnlyArtifactsWorkerBinding {
     // Own keys only: a namespace named `constructor` is not a binding.
     const binding = Object.hasOwn(options.namespaces, namespace) ? options.namespaces[namespace] : undefined;
     if (!binding) {
@@ -362,7 +396,7 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
         }
       }),
     mint: (namespace, name) =>
-      withRepo(bindingFor(namespace), name, async (repo) => {
+      withRepo(writableBinding(namespace), name, async (repo) => {
         const [info, token] = await Promise.all([repo.info(), repo.createToken('read', REFS_TOKEN_TTL_SECONDS)]);
         return { remote: info.remote ?? '', token: readCreatedToken(token), expiresAt: token.expiresAt };
       }),
@@ -374,6 +408,7 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
     if (!('resource' in parsed)) {
       throw parsed;
     }
+    if (!writable) {checkReadAccess(parsed);}
     const { method } = parsed;
     const unknown = () => fail(404, `Unknown Artifacts route ${method} ${req.path}`);
 
@@ -400,7 +435,7 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
         }
         {
           const body = req.body as CreateRepoWire;
-          const created = await binding.create(body.name, {
+          const created = await writableBinding(namespace).create(body.name, {
             description: body.description ?? undefined,
             readOnly: body.read_only,
             setDefaultBranch: body.default_branch,
@@ -413,31 +448,54 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
         }
         // The binding returns a boolean; the REST API returns the deleted id.
         const { id } = await withRepo(binding, parsed.repo, (repo) => repo.info());
-        await binding.delete(parsed.repo);
+        await writableBinding(namespace).delete(parsed.repo);
         return { data: { id } };
       }
       case 'import': {
         const body = req.body as ImportRepoWire;
-        const created = await binding.import({
+        const created = await writableBinding(namespace).import({
           source: { url: body.url, branch: body.branch, depth: body.depth },
           target: { name: parsed.repo, opts: { readOnly: body.read_only } },
         });
         return { data: toCreated(created) };
       }
       case 'refs':
-        return { data: await readRefs(namespace, parsed.repo, req.signal) };
+        return { data: await readRefs(namespace, parsed.repo, req.signal, req.nativeRefsOnly) };
       // Proxy routes: a client on a binding walks the tree itself.
       case 'paths':
       case 'from-template':
         throw unknown();
+      case 'fork':
+        return withRepo(writableBinding(namespace), parsed.repo, async (repo) => {
+          const body = req.body as ForkRepoWire;
+          const forked = await repo.fork(body.name, {
+            description: body.description,
+            readOnly: body.read_only,
+            defaultBranchOnly: body.default_branch_only,
+          });
+          return { data: toCreated(forked) };
+        });
       case 'tokens': {
         if (parsed.repo !== undefined) {
-          break;
+          return withRepo(writableBinding(namespace), parsed.repo, async (repo) => {
+            const state = queryString(req.query, 'state') ?? 'active';
+            const { tokens } = await repo.listTokens();
+            const matches: Array<ArtifactToken> = tokens
+              .filter((token) => state === 'all' || token.state === state)
+              .map((token) => ({
+                id: token.id,
+                scope: token.scope,
+                state: token.state,
+                created_at: token.createdAt,
+                expires_at: token.expiresAt,
+              }));
+            return pageOfTokens(matches, req);
+          });
         }
         const { tokenId } = parsed;
         if (tokenId === undefined) {
           const body = req.body as CreateTokenWire;
-          const token = await withRepo(binding, body.repo, (repo) => repo.createToken(body.scope, body.ttl));
+          const token = await withRepo(writableBinding(namespace), body.repo, (repo) => repo.createToken(body.scope, body.ttl));
           const plaintext = readCreatedToken(token);
           return {
             data: { id: token.id, plaintext, scope: token.scope, expires_at: token.expiresAt },
@@ -447,7 +505,7 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
         if (!repoName) {
           throw fail(400, 'Revoking a token through a Workers binding needs the repo name', 10_100);
         }
-        const revoked = await withRepo(binding, repoName, (repo) => repo.revokeToken(tokenId));
+        const revoked = await withRepo(writableBinding(namespace), repoName, (repo) => repo.revokeToken(tokenId));
         if (!revoked) {
           throw fail(404, 'Token not found', 10_200);
         }
@@ -459,15 +517,6 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
 
     return withRepo(binding, parsed.repo, async (repo): Promise<TransportResponse<unknown>> => {
       switch (parsed.resource) {
-        case 'fork': {
-          const body = req.body as ForkRepoWire;
-          const forked = await repo.fork(body.name, {
-            description: body.description,
-            readOnly: body.read_only,
-            defaultBranchOnly: body.default_branch_only,
-          });
-          return { data: toCreated(forked) };
-        }
         case 'log': {
           // Like REST: `limit` 1–1000 and a whole `offset`, so one request cannot walk an unbounded history.
           const limit = queryNumber(req.query, 'limit');
@@ -500,20 +549,6 @@ export function createBindingTransport(options: BindingTransportOptions): Artifa
           );
         case 'raw':
           return bytes(await repo.readFile({ ref: parsed.ref, path: parsed.filePath }), 'File', req);
-        case 'tokens': {
-          const state = queryString(req.query, 'state') ?? 'active';
-          const { tokens } = await repo.listTokens();
-          const matches: Array<ArtifactToken> = tokens
-            .filter((token) => state === 'all' || token.state === state)
-            .map((token) => ({
-              id: token.id,
-              scope: token.scope,
-              state: token.state,
-              created_at: token.createdAt,
-              expires_at: token.expiresAt,
-            }));
-          return pageOfTokens(matches, req);
-        }
         default:
           throw unknown();
       }

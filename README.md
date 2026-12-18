@@ -22,7 +22,7 @@ pnpm add @cloudflare/artifacts
 - [Quickstart](docs/quickstart.md): a repo view on mock data in under a minute.
 - Guides: [Proxy from a Worker with `authorize`](docs/guides/proxy-worker.md) (and `handleArtifacts`, caching),
   [Use with the Kumo Artifacts block](docs/guides/kumo-block.md) (loaders and provider setup),
-  [Build a diff view](docs/guides/diff-view.md), [Use the Effect client](docs/guides/effect-client.md),
+  [Build a diff view](docs/guides/diff-view.md), [Use the Effect client](docs/guides/effect-client.md), [Read-only clients](docs/guides/read-only.md),
   [Start from a template](docs/guides/templates.md) (your app keeps the list; the SDK imports),
   [Use the store without React](docs/guides/store.md) (adapters, TanStack Query, the session rule),
   [Run against the local simulator](docs/guides/local-simulator.md) (a real binding, no account).

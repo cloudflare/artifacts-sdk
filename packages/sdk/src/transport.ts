@@ -10,6 +10,9 @@ import type { CloudflareEnvelope, CloudflareEnvelopeError } from './types.js';
 export type HttpMethod = 'GET' | 'POST' | 'DELETE';
 
 export interface TransportRequest {
+  /** Require native ref discovery for this call. Built-in server transports
+   * honor this even when their default permits the Git token fallback. */
+  readonly nativeRefsOnly?: boolean;
   method: HttpMethod;
   /** Path relative to `/artifacts` (e.g. `/namespaces`, `/namespaces/my-ns/repos`). */
   path: string;

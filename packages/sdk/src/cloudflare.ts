@@ -210,7 +210,7 @@ export function createCloudflareTransport(
       }
       if (parsed.resource === 'refs') {
         // SAFETY: the refs route always answers ArtifactRefs.
-        return { data: (await readRefs(parsed.namespace, parsed.repo, req.signal)) as T };
+        return { data: (await readRefs(parsed.namespace, parsed.repo, req.signal, req.nativeRefsOnly)) as T };
       }
       if (parsed.resource === 'tokens' && parsed.tokenId !== undefined) {
         const repo = req.query?.repo;
