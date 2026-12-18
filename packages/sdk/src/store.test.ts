@@ -61,12 +61,10 @@ function makeWireCommit(n: number) {
   return {
     hash: n.toString(16).padStart(40, '0'),
     treeHash: 'a'.repeat(40),
-    parentHashes: [],
-    authorName: 'a',
-    authorEmail: 'a@example.com',
+    parents: [],
+    author: { name: 'a', email: 'a@example.com' },
     authoredAt: 1_700_000_000,
-    committerName: 'a',
-    committerEmail: 'a@example.com',
+    committer: { name: 'a', email: 'a@example.com' },
     committedAt: 1_700_000_000,
     message: `c${n}`,
   };

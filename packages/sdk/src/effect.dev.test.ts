@@ -11,7 +11,7 @@ import type { ArtifactsTransport, TransportRequest, TransportResponse } from './
 import type { ArtifactCommitWire } from './server/index.js';
 import type { ArtifactTreeEntry } from './types.js';
 
-const sha = (label: string) => label.padEnd(40, '0').slice(0, 40);
+const sha = (label: string) => Array.from(new TextEncoder().encode(label), (byte) => byte.toString(16).padStart(2, '0')).join('').padEnd(40, '0').slice(0, 40);
 
 describe('[dev] Effect v4 retry, interruption, subtree pruning, and perf', () => {
   it('retries transient 429/503 GETs and never retries 404 or POST mutations', async () => {

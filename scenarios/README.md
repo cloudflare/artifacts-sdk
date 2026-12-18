@@ -8,6 +8,9 @@ Every browser app goes through the real path: proxy transport → `createArtifac
 `authorize` policy → the SDK's mock transport (`createMockArtifactsTransport`) seeded from
 `server/fixtures.ts`.
 
+[The revision reader](server/snapshot.ts) binds one selected commit and
+limits reads for an authorized view. Its integration test runs in `pnpm test`.
+
 | Scenario | What it checks |
 | --- | --- |
 | `agent-workspace` | Line selections from two revisions reach an agent prompt with SHA-pinned citations; unicode and deep paths |

@@ -44,22 +44,35 @@ const notes = await Effect.runPromise(releaseNotes.pipe(Effect.provide(Artifacts
 
 ## 3. Page through history
 
-`listCommits` returns `{ items, hasMore }`. Page with `offset`:
+Choose a maximum for the job and pin subsequent pages to the first commit.
+A push between pages then leaves the offsets stable. Advance by the number of
+commits received. This example returns at most 1,000 commits.
 
 ```ts
-const all = Effect.gen(function* () {
+import type { ArtifactCommit, PaginatedResult } from '@cloudflare/artifacts';
+
+const history = Effect.gen(function* () {
   const artifacts = yield* ArtifactsService;
-  const commits = [];
-  for (let offset = 0; ; offset += 100) {
-    const page = yield* artifacts.listCommits('acme-agents', 'app', { limit: 100, offset });
-    for (const commit of page.items) {
-      commits.push(commit);
-    }
+  const commits: ArtifactCommit[] = [];
+  let ref: string | undefined;
+  while (commits.length < 1000) {
+    const page: PaginatedResult<ArtifactCommit> = yield* artifacts.listCommits('acme-agents', 'app', {
+      ref, limit: Math.min(100, 1000 - commits.length), offset: commits.length,
+    });
+    const head = page.items[0];
+    if (!head) break;
+    ref ??= head.hash;
+    commits.push(...page.items);
     if (!page.hasMore) break;
   }
   return commits;
 });
 ```
+
+For a file browser or agent, choose one of those commits and keep its hash
+for paths, bytes and citations. [The snapshot example](https://github.com/cloudflare/artifacts-sdk/blob/main/scenarios/server/snapshot.ts)
+binds the selected hash once and exposes only bounded reads. Open another
+reader to refresh. Check access before creating each reader.
 
 Leave out `ref` (or pass `HEAD`) for the default branch. The SDK reads
 `refs/heads/…`, `refs/tags/…` and `HEAD` (for file reads) at the commit hash
