@@ -66,8 +66,11 @@ export function App({ user }: { user: { id: string } }) {
   `refs/tags/…` included, so the block's Refresh and Retry buttons work, while
   immutable Git objects (commits, trees, blobs) still come from the client's
   cache.
-- **Session switch**: pass `sessionKey={user.id}` so signing in as another
-  user clears the cache and returns fresh loaders.
+- **Session switch**. Use a non-secret `sessionKey` that changes with the
+  viewer, account or permissions. Changing it remounts all children and
+  clears previous rows, selections, pending effects and cached objects.
+  Put persistent UI outside the provider. For older SDKs also set React's
+  `key` to the same scope. With standalone loaders, key the block itself.
 
 ## 3. What the loaders read
 

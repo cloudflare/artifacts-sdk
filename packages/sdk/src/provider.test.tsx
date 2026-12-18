@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, renderHook, waitFor } from '@testing-library/react';
-import { Suspense, startTransition, useState } from 'react';
+import { Suspense, startTransition, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createArtifactsClient } from './client.js';
@@ -169,21 +169,22 @@ it('a user switch in a transition: what the old screen reads while it is pending
   let open: ((hash: string | undefined) => void) | undefined;
   function Viewer() {
     const [hash, setHash] = useState<string>();
-    open = setHash;
+    // Send interactions to the mounted screen, never a suspended render.
+    useLayoutEffect(() => { open = setHash; }, []);
     const commit = useCommit({ namespace: NS, repo: REPO, hash, enabled: Boolean(hash) });
     return <span data-testid="v">{commit.data?.message ?? String(commit.error?.status ?? '')}</span>;
   }
   let switchTo: ((user: string) => void) | undefined;
   function App() {
     const [user, setUser] = useState('alice');
-    switchTo = (next) => startTransition(() => setUser(next));
+    useLayoutEffect(() => { switchTo = (next) => startTransition(() => setUser(next)); }, []);
     return (
-      <ArtifactsProvider client={shared} sessionKey={user}>
-        <Suspense fallback={null}>
-          <Gate user={user} />
+      <Suspense fallback={null}>
+        <Gate user={user} />
+        <ArtifactsProvider client={shared} sessionKey={user}>
           <Viewer />
-        </Suspense>
-      </ArtifactsProvider>
+        </ArtifactsProvider>
+      </Suspense>
     );
   }
   const view = render(<App />);
@@ -302,4 +303,26 @@ it('useCreateFromTemplate labels a missing namespace as other, not url', async (
   });
   expect(result.current.error).toMatchObject({ status: 400, message: expect.stringContaining('`namespace` is required') });
   expect(result.current.failure).toBe('other');
+});
+
+function LoadedRepos({ viewer }: { viewer: string }) {
+  const loaders = useArtifactsLoaders();
+  // Editable blocks retain the last result locally while revalidating.
+  const [row] = useState({ viewer, load: loaders.repos });
+  return <span>{row.viewer}</span>;
+}
+
+it('resets loader consumers synchronously on a viewer change even with identical loader arguments', () => {
+  const client = createArtifactsClient({ transport: createMockArtifactsTransport({ latencyMs: 0 }) });
+  const as = (sessionKey: string | number, viewer: string) => (
+    <ArtifactsProvider client={client} namespace={NS} sessionKey={sessionKey}><LoadedRepos viewer={viewer} /></ArtifactsProvider>
+  );
+  const view = render(as(1, 'Alice'));
+  view.rerender(as(1, 'refresh'));
+  expect(view.container.textContent).toBe('Alice');
+  view.rerender(as('1', 'Bob'));
+  expect(view.container.textContent).toBe('Bob');
+  view.rerender(as(1, 'Carol'));
+  expect(view.container.textContent).toBe('Carol');
+  view.unmount();
 });
