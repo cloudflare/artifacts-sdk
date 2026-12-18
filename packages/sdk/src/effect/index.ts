@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Semaphore } from 'effect';
+import { Context, Effect, Layer } from 'effect';
 import { blobText, sortTreeEntries } from '../diff.js';
 import { ArtifactsError, ArtifactsRefNotFoundError, createArtifactsError, overBudget, overMaxBytes, toArtifactsError } from '../errors.js';
 import {
@@ -20,7 +20,7 @@ import { NAMESPACE_NAME_RE, artifactsPath, namespaceError, unsafeRequestError } 
 import { SDK_PATHS_RESOURCE, filePathsQuery } from '../file-paths-route.js';
 import { SDK_FROM_TEMPLATE_RESOURCE, SDK_REFS_ACTION, TEMPLATE_NEEDS_ALLOW_LIST } from '../refs.js';
 import { LIST_SCAN_MAX_REPOS, normalizeSearchTerm } from '../repo-search.js';
-import { DEFAULT_NAMESPACE, UNKNOWN_PROXY_ROUTE } from '../routes.js';
+import { DEFAULT_NAMESPACE } from '../routes.js';
 import { readStreamCapped } from '../streams.js';
 import { allowTemplateUrlProblem, parseArtifactsTemplate } from '../templates.js';
 import { createProxyTransport, readCreatedToken } from '../transport.js';
@@ -73,7 +73,9 @@ import type {
 } from '../types.js';
 import { decodeCommit, decodeLog, isFullHash } from './commits.js';
 import { makeObjectCache } from './object-cache.js';
-import type { FilePathList, ObjectCacheWriter, ObjectKind, ObjectOf } from './object-cache.js';
+import { makeTreeReader } from './file-paths.js';
+import { makeReadRetry } from './read-retry.js';
+import type { ObjectKind, ObjectOf } from './object-cache.js';
 import { makeRefResolver } from './ref-resolver.js';
 import { diffTrees } from './tree-diff.js';
 import type { DiffReader } from './tree-diff.js';
@@ -156,32 +158,11 @@ const TOKENS_PAGE_SIZE = 30;
 const TOKENS_MAX_PAGE_SIZE = 100;
 const LOG_MAX_LIMIT = 1000;
 
-const DEFAULT_TREE_MAX_DEPTH = 64;
-const DEFAULT_TREE_MAX_ENTRIES = 50_000;
-const DEFAULT_TREE_MAX_TREE_READS = 1000;
 const DEFAULT_LAST_CHANGES_MAX_TREE_READS = 1000;
 
 /** Splits a folder path into clean segments (`''`, `'.'`, `'/'` and `'./src/'` all normalize cleanly). */
 function normalizeDirSegments(dirPath: string | undefined): Array<string> {
   return (dirPath ?? '').split('/').filter((segment) => segment !== '' && segment !== '.');
-}
-
-/** Flattens a walked file tree into file paths (blobs, executables, symlinks; skips folders and submodules). */
-function collectFilePaths(nodes: ReadonlyArray<ArtifactTreeNode>): Array<string> {
-  const out: Array<string> = [];
-  const visit = (list: ReadonlyArray<ArtifactTreeNode>) => {
-    for (const node of list) {
-      if (node.type === 'tree') {
-        if (node.children) {
-          visit(node.children);
-        }
-      } else if (node.type !== 'gitlink') {
-        out.push(node.path);
-      }
-    }
-  };
-  visit(nodes);
-  return out;
 }
 
 const DEFAULT_MERGE_BASE_MAX_COMMITS = 1000;
@@ -191,16 +172,6 @@ const MERGE_BASE_LOG_PAGE = 100;
 const DEFAULT_TOKEN_TTL_SECONDS = 3600;
 const LONG_TOKEN_TTL_SECONDS = 30 * 86_400;
 const MAX_TOKEN_TTL_SECONDS = 31_536_000;
-
-const DEFAULT_IMPORT_WAIT_MS = 120_000;
-/** What Artifacts sends while a repo imports (`Retry-After: 5`, docs/artifacts-api.md Import). */
-const DEFAULT_RETRY_AFTER_SECONDS = 5;
-/** The longest `Retry-After` a GET retry waits; longer fails at once with `retryAfterSeconds`. */
-const MAX_RETRY_AFTER_SECONDS = 10;
-/** A busy repo is asked again no sooner than this, even on `Retry-After: 0`. */
-const MIN_BUSY_WAIT_MS = 1000;
-/** Busy answers one read waits out before it fails, whatever `importWaitMs` allows. */
-const MAX_BUSY_WAITS = 60;
 
 const DEFAULT_LAST_CHANGES_MAX_COMMITS = 100;
 /** `lastChanges` reads history in windows of 4, 8, 16, 32, then 40 commits: most entries resolve in the first. */
@@ -738,15 +709,13 @@ export function makeArtifactsEffectClient(
     throw new TypeError(`engine options: \`allowTemplateUrl\` ${templateProblem}`);
   }
   const concurrency = options.concurrency ?? 8;
-  const maxRetries = options.maxRetries ?? 2;
-  const importWaitMs = options.importWaitMs ?? DEFAULT_IMPORT_WAIT_MS;
+  const withReadRetries = makeReadRetry(options);
   const objects = makeObjectCache(options);
-  const listTreeFiles = treeListingOf(transport);
 
   /** `waitWhileBusy: false` fails at once on 409 "being imported" instead of waiting `importWaitMs`. */
   function requestEffect<T>(
     req: Omit<TransportRequest, 'signal'>,
-    { waitWhileBusy = true }: { waitWhileBusy?: boolean } = {}
+    { waitWhileBusy = true, retry = true }: { waitWhileBusy?: boolean; retry?: boolean } = {}
   ): Effect.Effect<TransportResponse<T>, ArtifactsError> {
     // `..` in a name, ref, path or token id would move the request out of its repo.
     const unsafe = unsafeRequestError(req);
@@ -757,45 +726,7 @@ export function makeArtifactsEffectClient(
       try: (signal) => transport.request<T>({ ...req, signal }),
       catch: toArtifactsError,
     });
-    return req.method === 'GET' ? withReadRetries(attempt, waitWhileBusy) : attempt;
-  }
-
-  /**
-   * A read, retried as every GET is. Wait what `Retry-After` asks, else back
-   * off from 150 ms. A longer wait than the cap fails at once, so the app can
-   * say when to try again. A repo that is still importing answers 409 busy
-   * until it is done: wait that out separately, up to `importWaitMs`, so a
-   * read right after an import does not fail.
-   */
-  function withReadRetries<A>(attempt: Effect.Effect<A, ArtifactsError>, waitWhileBusy = true): Effect.Effect<A, ArtifactsError> {
-    const withRetries = (
-      retry: number,
-      busySince: number | undefined,
-      busyWaits = 0
-    ): Effect.Effect<A, ArtifactsError> =>
-      attempt.pipe(
-        Effect.catch((error) => {
-          const wait = error.retryAfterSeconds;
-          if (error.isBusy) {
-            if (!waitWhileBusy) {
-              return Effect.fail(error);
-            }
-            const since = busySince ?? Date.now();
-            const delayMs = Math.max(MIN_BUSY_WAIT_MS, (wait ?? DEFAULT_RETRY_AFTER_SECONDS) * 1000);
-            if (importWaitMs <= 0 || busyWaits >= MAX_BUSY_WAITS || Date.now() + delayMs - since > importWaitMs) {
-              return Effect.fail(error);
-            }
-            return Effect.sleep(Duration.millis(delayMs)).pipe(Effect.andThen(withRetries(retry, since, busyWaits + 1)));
-          }
-          if (retry >= maxRetries || !error.isRetryable || (wait !== undefined && wait > MAX_RETRY_AFTER_SECONDS)) {
-            return Effect.fail(error);
-          }
-          // Full jitter: parallel reads that failed together don't all retry together.
-          const delay = wait === undefined ? Duration.millis(Math.random() * 150 * 2 ** (retry + 1)) : Duration.seconds(wait);
-          return Effect.sleep(delay).pipe(Effect.andThen(withRetries(retry + 1, busySince)));
-        })
-      );
-    return withRetries(0, undefined);
+    return retry && req.method === 'GET' ? withReadRetries(attempt, waitWhileBusy) : attempt;
   }
 
   const listNamespaces: ArtifactsEffectClient['listNamespaces'] = (params = {}) =>
@@ -1527,242 +1458,24 @@ export function makeArtifactsEffectClient(
       );
     });
 
-  /**
-   * One walk's state: the folder reads it made (each distinct tree once, behind
-   * one gate of `concurrency`) and what it has needed so far. Made per run, so
-   * the same Effect can run again.
-   */
-  const startWalk = (namespace: string, repo: string, opts: FileTreeOptions | undefined, failOnMaxDepth: boolean) => {
-    const maxDepth = opts?.maxDepth ?? DEFAULT_TREE_MAX_DEPTH;
-    const maxEntries = opts?.maxEntries ?? DEFAULT_TREE_MAX_ENTRIES;
-    const maxTreeReads = opts?.maxTreeReads ?? DEFAULT_TREE_MAX_TREE_READS;
-    // Shared subtrees repeat in the result, so count nodes, not requests.
-    let entries = 0;
-    let folderLevels = 0;
-    let overReads = false;
-    let priorReads = 0;
-    const gate = Semaphore.makeUnsafe(concurrency);
-    // Counts the descent to `path` too.
-    const reads = new Map<string, Effect.Effect<ReadonlyArray<ArtifactTreeEntry>, ArtifactsError>>();
-    const readTree = (hash: string): Effect.Effect<ReadonlyArray<ArtifactTreeEntry>, ArtifactsError> =>
-      Effect.suspend(() => {
-        const known = reads.get(hash);
-        if (known) {
-          return known;
-        }
-        if (priorReads + reads.size >= maxTreeReads) {
-          overReads = true;
-          return Effect.fail(overBudget({ what: 'This file tree', amount: `${maxTreeReads} tree reads`, option: 'maxTreeReads' }));
-        }
-        return Effect.cached(gate.withPermits(1)(getTreeByHash(namespace, repo, hash))).pipe(
-          Effect.flatMap((read) => {
-            reads.set(hash, read);
-            return read;
-          })
-        );
-      });
-
-    const walk = (hash: string, dirPrefix: string, depth: number): Effect.Effect<Array<ArtifactTreeNode>, ArtifactsError> =>
-      readTree(hash).pipe(
-        Effect.flatMap((list) => {
-          entries += list.length;
-          if (entries > maxEntries) {
-            return Effect.fail(overBudget({ what: 'This file tree', amount: `${maxEntries} entries`, option: 'maxEntries' }));
-          }
-          return Effect.forEach(
-            list,
-            (entry) => {
-              const fullPath = dirPrefix ? `${dirPrefix}/${entry.name}` : entry.name;
-              if (entry.type === 'tree') {
-                folderLevels = Math.max(folderLevels, depth + 1);
-                if (depth < maxDepth) {
-                  return walk(entry.hash, fullPath, depth + 1).pipe(
-                    Effect.map((children): ArtifactTreeNode => ({ ...entry, path: fullPath, children }))
-                  );
-                }
-                if (failOnMaxDepth) {
-                  return Effect.fail(overBudget({ what: 'Listing file paths', amount: `${maxDepth} folder levels`, option: 'maxDepth' }));
-                }
-              }
-              return Effect.succeed<ArtifactTreeNode>({ ...entry, path: fullPath });
-            },
-            // The gate bounds requests; at most `maxTreeReads` walks wait on it.
-            { concurrency: 'unbounded' }
-          );
-        })
-      );
-
-    /**
-     * The 413 a fresh walk under these limits would fail with, for a list
-     * walked before, after `descent` reads to reach its tree.
-     */
-    const overLimits = (list: FilePathList, descent: number): ArtifactsError | null => {
-      if (descent + list.treeReads > maxTreeReads) {
-        return overBudget({ what: 'This file tree', amount: `${maxTreeReads} tree reads`, option: 'maxTreeReads' });
-      }
-      if (list.entries > maxEntries) {
-        return overBudget({ what: 'This file tree', amount: `${maxEntries} entries`, option: 'maxEntries' });
-      }
-      return list.folderLevels > maxDepth ? overBudget({ what: 'Listing file paths', amount: `${maxDepth} folder levels`, option: 'maxDepth' }) : null;
-    };
-
-    return {
-      readTree,
-      walk,
-      overLimits,
-      treeReads: () => reads.size,
-      spend: (count: number) => {
-        priorReads += count;
-      },
-      /** What listing this tree needed (prior listing pages plus walked folders), without the `descent` reads to reach it. */
-      needed: (descent: number) => ({ entries, treeReads: (overReads ? maxTreeReads + 1 : priorReads + reads.size) - descent, folderLevels }),
-    };
-  };
-
-  const getFileTree: ArtifactsEffectClient['getFileTree'] = (
-    namespace,
-    repo,
-    target,
-    opts
-  ) =>
-    withKnownOptions('getFileTree', opts, FILE_TREE_KEYS, () =>
-      Effect.suspend(() => {
-        const run = startWalk(namespace, repo, opts, false);
-        return resolveTreeTarget(namespace, repo, target, 'getFileTree', run.readTree).pipe(
-          Effect.flatMap(({ treeHash, prefix }) => run.walk(treeHash, prefix, 0))
-        );
-      })
-    );
-
-  /**
-   * `listFilePaths` here: the tree's list from the cache, else paged from
-   * Artifacts' tree listing (1,000 entries per read) where the transport has
-   * one and the target is a ref, else walked one folder per read. A cached
-   * list answers only within the caller's limits, with the 413 a walk would
-   * give otherwise. A list past a limit is kept too, so the next call within
-   * it fails at once instead of reading thousands of folders again.
-   */
-  const listFilePathsHere = (namespace: string, repo: string, target: TreeTarget, opts: FileTreeOptions | undefined) =>
-    Effect.suspend(() => {
-      const run = startWalk(namespace, repo, opts, true);
-      return resolveTreeTarget(namespace, repo, target, 'listFilePaths', run.readTree).pipe(
-        Effect.flatMap(({ treeHash, prefix, commit }) => {
-          const under = (paths: ReadonlyArray<string>) => (prefix ? paths.map((path) => `${prefix}/${path}`) : [...paths]);
-          // The cache keeps each tree's own walk; this request's way down to it counts here.
-          const descent = run.treeReads();
-          const cached = objects.get('paths', namespace, repo, treeHash);
-          const over = cached && run.overLimits(cached, descent);
-          if (over) {
-            return Effect.fail(over);
-          }
-          if (cached?.paths) {
-            return Effect.succeed(under(cached.paths));
-          }
-          const listed =
-            listTreeFiles && commit !== undefined
-              ? Effect.tryPromise({
-                  try: (signal) =>
-                    listTreeFiles(
-                      namespace,
-                      repo,
-                      {
-                        ref: commit,
-                        path: prefix,
-                        maxDepth: opts?.maxDepth ?? DEFAULT_TREE_MAX_DEPTH,
-                        maxEntries: opts?.maxEntries ?? DEFAULT_TREE_MAX_ENTRIES,
-                        maxReads: (opts?.maxTreeReads ?? DEFAULT_TREE_MAX_TREE_READS) - descent,
-                      },
-                      (attempt) => Effect.runPromise(withReadRetries(Effect.tryPromise({ try: attempt, catch: toArtifactsError })), { signal }),
-                      signal
-                    ),
-                  catch: toArtifactsError,
-                })
-              : Effect.succeed({ list: null, treeReads: 0 });
-          const walkTree = (cache: ObjectCacheWriter) =>
-            run.walk(treeHash, '', 0).pipe(
-              Effect.map((nodes) => {
-                const paths = collectFilePaths(nodes);
-                cache.put('paths', namespace, repo, treeHash, { paths, ...run.needed(descent) });
-                return under(paths);
-              }),
-              Effect.tapError((error) =>
-                Effect.sync(() => {
-                  if (error.status === 413) {
-                    cache.put('paths', namespace, repo, treeHash, { paths: null, ...run.needed(descent) });
-                  }
-                })
-              )
-            );
-          return objects.within((cache) =>
-            listed.pipe(
-              Effect.flatMap((result) => {
-                if (result.list) {
-                  cache.put('paths', namespace, repo, treeHash, result.list);
-                  const overList = run.overLimits(result.list, descent);
-                  if (overList) {
-                    return Effect.fail(overList);
-                  }
-                  if (result.list.paths) {
-                    return Effect.succeed(under(result.list.paths));
-                  }
-                } else {
-                  run.spend(result.treeReads);
-                }
-                return walkTree(cache);
-              })
-            )
-          );
-        })
-      );
-    });
-
-  /** Set once a proxy answers that it has no paths route (an older handler): this client walks from then on. */
-  let pathsRouteMissing = false;
-
-  const listFilePaths: ArtifactsEffectClient['listFilePaths'] = (
-    namespace,
-    repo,
-    target = {},
-    opts
-  ) =>
+  const trees = makeTreeReader({
+    objects, concurrency, getTreeByHash, resolveTreeTarget,
+    listTreeFiles: treeListingOf(transport),
+    readPage: (attempt) => withReadRetries(Effect.tryPromise({ try: attempt, catch: toArtifactsError })),
+    // Retry individual upstream reads on the server. Replaying a whole
+    // walk multiplies its budget and discards progress on a late page.
+    proxy: transport.direct ? undefined : (namespace, repo, target, opts) => requestEffect<unknown>({
+      method: 'GET',
+      path: artifactsPath(['namespaces', namespace, 'repos', repo, SDK_REFS_ACTION, SDK_PATHS_RESOURCE]),
+      query: filePathsQuery(target, opts ?? {}),
+    }, { retry: false }),
+  });
+  const getFileTree: ArtifactsEffectClient['getFileTree'] = (namespace, repo, target, opts) =>
+    withKnownOptions('getFileTree', opts, FILE_TREE_KEYS, () => trees.getFileTree(namespace, repo, target, opts));
+  const listFilePaths: ArtifactsEffectClient['listFilePaths'] = (namespace, repo, target = {}, opts) =>
     withKnownOptions('listFilePaths', opts, FILE_TREE_KEYS, () => {
       const wrong = typeof target === 'string' ? null : treeTargetError(target, 'listFilePaths');
-      if (wrong) {
-        return Effect.fail(wrong);
-      }
-      if (transport.direct || pathsRouteMissing) {
-        return listFilePathsHere(namespace, repo, target, opts);
-      }
-      return requestEffect<unknown>({
-        method: 'GET',
-        path: artifactsPath(['namespaces', namespace, 'repos', repo, SDK_REFS_ACTION, SDK_PATHS_RESOURCE]),
-        query: filePathsQuery(target, opts ?? {}),
-      }).pipe(
-        Effect.flatMap(({ data }) =>
-          Array.isArray(data) && data.every((path) => typeof path === 'string')
-            ? Effect.succeed<ReadonlyArray<string>>(data)
-            : Effect.fail(new ArtifactsError('The Artifacts proxy sent a file list the SDK could not read', { status: 0 }))
-        ),
-        Effect.catch((error) => {
-          // Today's handlers answer 400 for a route they do not know. A 404 can be a
-          // server without SDK routes, or a missing repo or ref, so only a walk
-          // that succeeds says the route is missing.
-          if (error.status === 400 && error.message.startsWith(UNKNOWN_PROXY_ROUTE)) {
-            pathsRouteMissing = true;
-            return listFilePathsHere(namespace, repo, target, opts);
-          }
-          if (error.status !== 404) {
-            return Effect.fail(error);
-          }
-          return listFilePathsHere(namespace, repo, target, opts).pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                pathsRouteMissing = true;
-              })
-            )
-          );
-        })
-      );
+      return wrong ? Effect.fail(wrong) : trees.listFilePaths(namespace, repo, target, opts);
     });
 
   /**
