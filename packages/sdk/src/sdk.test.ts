@@ -5,7 +5,7 @@ import type { ArtifactsWorkerBinding, ArtifactsWorkerRepo } from './binding.js';
 import { createArtifactsClient } from './client.js';
 import { createArtifactsLoaders } from './loaders.js';
 import { buildDiffFile, diffFlatTrees, extractCodeSelection, formatAgentContext, isBinaryContent } from './diff.js';
-import { ArtifactsService, makeArtifactsLayer, makeTransportLayer } from './effect/index.js';
+import { ArtifactsService, makeArtifactsEffectClient, makeArtifactsLayer, makeTransportLayer } from './effect/index.js';
 // @ts-expect-error -- the root entry, which browsers import, has no wire types: they come from /server.
 import type { CreateRepoWire as RootCreateRepoWire } from './index.js';
 import { createMockArtifactsTransport } from './mock/index.js';
@@ -17,6 +17,7 @@ import type { ArtifactsTransport, TransportRequest, TransportResponse } from './
 import type { ArtifactTreeEntry } from './types.js';
 import { ArtifactsConflictError, ArtifactsError, ArtifactsNotFoundError, ArtifactsRateLimitError, ArtifactsUnauthorizedError, createArtifactsError, toArtifactsError } from './errors.js';
 import { parseArtifactsTemplate } from './templates.js';
+import { TestClock } from 'effect/testing';
 import { fetchRefAdvertisement, parseRefAdvertisement } from './refs.js';
 
 const NAMESPACES_URL = 'https://app.example.com/api/artifacts/namespaces';
@@ -533,6 +534,20 @@ describe('@cloudflare/artifacts', () => {
     fetchMock.mockClear();
     await expect(transport.request({ method: 'GET', path: '/namespaces' })).rejects.toMatchObject({ status: 401 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a module client in Workers keeps overlapping requests independent', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Cloudflare-Workers' });
+    try {
+      const fetch = vi.fn(async () => Response.json({
+        success: true, result: { defaultBranch: 'main', branches: [{ name: 'main', hash: 'a'.repeat(40) }], tags: [] },
+      }));
+      const client = createArtifactsClient({ baseUrl: 'https://app.test', fetch });
+      await Promise.all([client.listRefs('ns', 'app'), client.listRefs('ns', 'app')]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reads refs from git info/refs through a binding: real HEAD branch, peeled tags, one 60 s read token reused per repo', async () => {
@@ -1369,6 +1384,35 @@ describe('@cloudflare/artifacts', () => {
     await expect(repo.tree('main')).rejects.toMatchObject({ status: 400, code: 10_100, message: expect.stringContaining('commit.treeHash') });
     const [head] = (await repo.commits({ limit: 1 })).items;
     await expect(repo.tree(head!.hash)).rejects.toMatchObject({ status: 422, code: 10_100, message: expect.stringContaining('commit.treeHash') });
+  });
+
+  it('cached tips expire on the caller clock, pinned commits stay fixed, and qualified names remain distinct', async () => {
+    const tree = treeFixture(['README.md']);
+    const hashes = [hex(200), hex(201)];
+    let current = hashes[0]!;
+    const listRefs = vi.fn(async () => ({
+      head: { target: 'refs/heads/release' },
+      refs: [{ name: 'refs/heads/release', hash: current }, { name: 'refs/tags/release', hash: hex(199) }],
+    }));
+    const repo = tree.repo({ listRefs, readCommit: async (hash) => ({ ...tree.commitWire, hash, message: hash }) });
+    const transport = createBindingTransport({ namespaces: { ns: tree.binding(repo) } });
+    const sdk = makeArtifactsEffectClient(transport);
+    const loaders = createArtifactsLoaders(createArtifactsClient({ transport }));
+    const history = (ref: string) => loaders.commits({ namespace: 'ns', repo: 'app', ref, offset: 0 });
+    await Effect.runPromise(Effect.gen(function* () {
+      yield* sdk.listRefs('ns', 'app');
+      current = hashes[1]!;
+      yield* sdk.getTree('ns', 'app', { ref: 'refs/heads/release' });
+      expect(listRefs).toHaveBeenCalledTimes(1);
+      yield* TestClock.adjust(30_001);
+      yield* sdk.getTree('ns', 'app', { ref: 'refs/heads/release' });
+      expect(listRefs).toHaveBeenCalledTimes(2);
+      expect((yield* sdk.getCommit('ns', 'app', hashes[0]!)).message).toBe(hashes[0]);
+    }).pipe(Effect.provide(TestClock.layer())));
+    expect(await history('refs/heads/release')).toBeDefined();
+    expect(repo.log).toHaveBeenLastCalledWith(expect.objectContaining({ ref: current }));
+    await history('refs/tags/release');
+    expect(repo.log).toHaveBeenLastCalledWith(expect.objectContaining({ ref: hex(199) }));
   });
 
   it('every ref param is translated: qualified refs resolve to their commit hash, HEAD is the real default branch, short hashes expanded', async () => {

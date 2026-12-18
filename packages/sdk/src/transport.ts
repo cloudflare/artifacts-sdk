@@ -1,3 +1,4 @@
+import { canSharePendingIO } from './runtime.js';
 import { createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
 import { artifactsPath, assertSafeRequest } from './paths.js';
@@ -327,6 +328,7 @@ export interface TokenTransportOptions {
  * so raw files are fetched as bytes instead.
  */
 export function createTokenTransport(options: TokenTransportOptions): ArtifactsTransport {
+  const sharePending = canSharePendingIO();
   assertKnownOptions('createTokenTransport', options, ['baseUrl', 'getToken', 'refreshToken', 'headers', 'fetch']);
   const baseUrl = options.baseUrl.replace(/\/$/, '');
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -362,7 +364,7 @@ export function createTokenTransport(options: TokenTransportOptions): ArtifactsT
         tokenPromise = undefined;
       }
     });
-    tokenPromise = pending;
+    if (sharePending) {tokenPromise = pending;}
     return pending;
   }
 
@@ -376,7 +378,7 @@ export function createTokenTransport(options: TokenTransportOptions): ArtifactsT
         refreshPromise = undefined;
       }
     });
-    refreshPromise = pending;
+    if (sharePending) {refreshPromise = pending;}
     return pending;
   }
 

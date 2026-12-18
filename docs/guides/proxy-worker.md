@@ -605,32 +605,28 @@ the UI: see its [`scenarios`](https://github.com/cloudflare/artifacts-sdk/tree/m
 
 ## 5. Cache across requests
 
-Server code that reads Artifacts itself (rendering a page, a cron job) should
-keep one client at module scope, keyed by the binding it was built from, so it
-never reads through a binding the current `env` no longer has:
+Start with one client per authorized Worker request. Resolve the binding
+inside the request so a new environment or account gets the right client.
 
 ```ts
 import { createArtifactsClient } from '@cloudflare/artifacts';
-import type { ArtifactsClient } from '@cloudflare/artifacts';
 import { createBindingTransport } from '@cloudflare/artifacts/server';
-import type { ArtifactsWorkerBinding } from '@cloudflare/artifacts/server';
 
-const clients = new WeakMap<ArtifactsWorkerBinding, ArtifactsClient>();
-function artifacts(env: Env): ArtifactsClient {
-  let client = clients.get(env.ARTIFACTS);
-  if (!client) {
-    client = createArtifactsClient({ transport: createBindingTransport({ namespaces: { 'acme-agents': env.ARTIFACTS } }) });
-    clients.set(env.ARTIFACTS, client);
-  }
-  return client;
+function artifacts(env: Env) {
+  return createArtifactsClient({
+    transport: createBindingTransport({
+      namespaces: { 'acme-agents': env.ARTIFACTS },
+    }),
+  });
 }
 ```
 
-With an API token, use `createCloudflareTransport({ accountId, apiToken })`,
-and key the client by account and token (`${env.CF_ACCOUNT_ID}:${env.CF_ARTIFACTS_TOKEN}`,
-a `Map` of one entry), so a rotated token or another account gets a new client. Both transports come from
-`@cloudflare/artifacts/server`, never the root entry, so browser code
-cannot import them and browser bundles leave them out.
+A Worker with a stable upstream identity can reuse completed Git data.
+The SDK keeps pending ref reads and token loads local to each Worker
+request. Custom transports must do the same. Use separate clients for
+different bindings, accounts and credentials. Never close over a request
+or its headers in a shared client. Server transports live in
+`@cloudflare/artifacts/server`.
 
 - Commits, trees and blobs never change, so the client keeps them in LRU caches:
   500 commits (8 MiB of messages), 1,000 trees (200,000 entries), 1,000 blobs
@@ -639,10 +635,8 @@ cannot import them and browser bundles leave them out.
   keeps each tree's file path list (about 20 MB of paths), so `listFilePaths`
   for a tree it has listed reads nothing.
 - A client created per request starts empty every time and throws that away.
-- Cache keys are `namespace/repo:hash`, so one client can serve many tenants
-  safely. The cache does not check access: run your own check for the current
-  caller before every read, as `authorize` does for the proxy. Build one
-  client per upstream identity (binding, or account and API token), and call
+- Cache keys are `namespace/repo:hash`. Check the current caller before
+  every read, including cache hits, as `authorize` does for the proxy. Call
   `clearObjectCache()` when a repo is deleted some other way than this
   client's `deleteRepo` and its name may come back.
 - Names, refs, file paths and token ids can come from your users. Every

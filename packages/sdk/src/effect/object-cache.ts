@@ -1,4 +1,5 @@
-import { Effect, Fiber } from 'effect';
+import { Clock, Effect, Fiber } from 'effect';
+import { canSharePendingIO } from '../runtime.js';
 import type { ArtifactsError } from '../errors.js';
 import { LruCache } from '../lru.js';
 import type { ArtifactCommit, ArtifactRefs, ArtifactTreeEntry } from '../types.js';
@@ -39,7 +40,7 @@ export interface ObjectOf {
   paths: FilePathList;
 }
 
-/** The last ref list read for a repo, and when (`Date.now()`). */
+/** The last ref list read for a repo, and when on the caller clock. */
 export interface RefsEntry {
   readonly refs: ArtifactRefs;
   readonly readAt: number;
@@ -74,7 +75,7 @@ export interface ObjectCache {
   /**
    * Reads one repo's ref list with `request` and keeps it; a list with no
    * default branch (an empty repo) keeps nothing, as the first push gives it
-   * one. Calls while a read for the repo is in flight share it, and the
+   * one. Outside Workers, callers share an in-flight read and the
    * request stops once every caller has. A `forget` or `forgetRefs` of the
    * repo drops what the read in flight answers and makes the next call read
    * again.
@@ -129,7 +130,19 @@ export function makeObjectCache(options: ObjectCacheOptions = {}): ObjectCache {
   // Moved by every `forget`; a write lands only if it has not moved since its read started.
   let generation = 0;
   // The ref read in flight per repo. A read writes its list only while it is still here.
-  const refReads = new Map<string, RefRead>();
+  // Worker requests publish only an identity marker. Their fibers and
+  // promises stay private even when a client is held at module scope.
+  const refReads = new Map<string, RefRead | symbol>();
+  function remember(key: string, owner: RefRead | symbol, refs: ArtifactRefs) {
+    return Effect.map(Clock.currentTimeMillis, (readAt) => {
+      if (refReads.get(key) !== owner) {return;}
+      if (refs.defaultBranch === null) {
+        refLists.deleteWhere((k) => k === key);
+      } else {
+        refLists.set(key, { refs, readAt });
+      }
+    });
+  }
   const forgetRefReads = (match: (key: string) => boolean) => {
     for (const key of [...refReads.keys()].filter(match)) {
       refReads.delete(key);
@@ -143,24 +156,24 @@ export function makeObjectCache(options: ObjectCacheOptions = {}): ObjectCache {
       Effect.flatMap(Effect.context<never>(), (context) =>
         Effect.suspend(() => {
           const key = repoKey(namespace, repo);
-          let read = refReads.get(key);
+          if (!canSharePendingIO()) {
+            const owner = Symbol();
+            refReads.set(key, owner);
+            return request.pipe(
+              Effect.tap((refs) => remember(key, owner, refs)),
+              Effect.ensuring(Effect.sync(() => {
+                if (refReads.get(key) === owner) {refReads.delete(key);}
+              }))
+            );
+          }
+          const current = refReads.get(key);
+          let read = typeof current === 'symbol' ? undefined : current;
           if (!read) {
             // The request starts after its read is in the map, so its answer can tell whether it is still current.
-            const fiber = Effect.runForkWith(context)(
+            const fiber: RefRead['fiber'] = Effect.runForkWith(context)(
               Effect.yieldNow.pipe(
                 Effect.andThen(request),
-                Effect.tap((refs) =>
-                  Effect.withFiber((self) => {
-                    if (refReads.get(key)?.fiber === self) {
-                      if (refs.defaultBranch === null) {
-                        refLists.deleteWhere((k) => k === key);
-                      } else {
-                        refLists.set(key, { refs, readAt: Date.now() });
-                      }
-                    }
-                    return Effect.void;
-                  })
-                )
+                Effect.tap((refs) => remember(key, started, refs))
               )
             );
             const started: RefRead = { fiber, callers: 0 };

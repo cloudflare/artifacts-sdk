@@ -2,6 +2,7 @@ import type { ArtifactsClient } from './client.js';
 import { ArtifactsError, ArtifactsIsDirectoryError, ArtifactsNotFoundError, ArtifactsRefNotFoundError, createArtifactsError, overMaxBytes } from './errors.js';
 import { DEFAULT_DIFF_MAX_CHANGED_PATHS, DIFF_LIST_FOUND_PAST_WALK_CAPS } from './options.js';
 import type { InternalDiffOptions } from './options.js';
+import { FULL_HASH_RE, QUALIFIED_REF_RE, advertisedTip } from './revision.js';
 import { DEFAULT_NAMESPACE } from './routes.js';
 import type {
   ArtifactCommit,
@@ -20,8 +21,6 @@ import type {
   ReposAcrossPage,
 } from './types.js';
 
-const FULL_HASH_RE = /^[0-9a-f]{40}$/i;
-const QUALIFIED_REF_RE = /^refs\/(heads|tags)\/(.+)$/;
 const DEFAULT_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 /**
@@ -274,15 +273,8 @@ export function createArtifactsLoaders(client: ArtifactsClient, options: Artifac
     if (isRepoEmpty(refs)) {
       return null;
     }
-    const qualified = QUALIFIED_REF_RE.exec(ref);
-    const found = qualified
-      ? (qualified[1] === 'heads' ? refs.branches : refs.tags).find((entry) => entry.name === qualified[2])
-      : ref
-        ? (refs.tags.find((entry) => entry.name === ref) ?? refs.branches.find((entry) => entry.name === ref))
-        : refs.branches.find((entry) => entry.name === refs.defaultBranch);
-    if (found) {
-      return found.hash;
-    }
+    const found = advertisedTip(refs, ref);
+    if (found) {return found;}
     throw new ArtifactsRefNotFoundError(`Ref "${ref || 'HEAD'}" not found in repo "${repo}"`, cause?.errors, cause?.retryAfterSeconds);
   };
 
