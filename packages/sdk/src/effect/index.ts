@@ -71,6 +71,7 @@ import type {
   ListTokensParams,
   PaginatedResult,
 } from '../types.js';
+import { decodeCommit, decodeLog, isFullHash } from './commits.js';
 import { makeObjectCache } from './object-cache.js';
 import type { FilePathList, ObjectCacheWriter, ObjectKind, ObjectOf } from './object-cache.js';
 import { makeRefResolver } from './ref-resolver.js';
@@ -144,26 +145,6 @@ function countLines(contents: string): number {
   return contents.endsWith('\n') ? count - 1 : count;
 }
 
-function epochSecondsToIso(value: unknown, field: string, hash: string): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new ArtifactsError(`Artifacts API sent an invalid ${field} for commit ${hash}`, { status: 0 });
-  }
-  return new Date(value * 1000).toISOString();
-}
-
-/** The one place commit timestamps cross from the wire into SDK types. */
-function decodeCommit(wire: ArtifactCommitWire): ArtifactCommit {
-  return {
-    ...wire,
-    authoredAt: epochSecondsToIso(wire.authoredAt, 'authoredAt', wire.hash),
-    committedAt: epochSecondsToIso(wire.committedAt, 'committedAt', wire.hash),
-  };
-}
-
-function decodeCommits(wire: ReadonlyArray<ArtifactCommitWire>): Effect.Effect<Array<ArtifactCommit>, ArtifactsError> {
-  return Effect.try({ try: () => wire.map(decodeCommit), catch: toArtifactsError });
-}
-
 /**
  * List routes switch to cursor paging only when `limit` is sent, so the SDK
  * always sends one. The API also returns a cursor for a full last page, so a
@@ -179,7 +160,6 @@ const DEFAULT_TREE_MAX_DEPTH = 64;
 const DEFAULT_TREE_MAX_ENTRIES = 50_000;
 const DEFAULT_TREE_MAX_TREE_READS = 1000;
 const DEFAULT_LAST_CHANGES_MAX_TREE_READS = 1000;
-const FULL_HASH_RE = /^[0-9a-f]{40}$/i;
 
 /** Splits a folder path into clean segments (`''`, `'.'`, `'/'` and `'./src/'` all normalize cleanly). */
 function normalizeDirSegments(dirPath: string | undefined): Array<string> {
@@ -1214,7 +1194,7 @@ export function makeArtifactsEffectClient(
               path: artifactsPath(['namespaces', namespace, 'repos', repo, 'log']),
               query: { ref, limit: ask, offset: params.offset },
             }).pipe(
-              Effect.flatMap((res) => decodeCommits(res.data ?? [])),
+              Effect.flatMap((res) => Effect.try({ try: () => decodeLog(res.data), catch: toArtifactsError })),
               Effect.tap((commits) =>
                 Effect.sync(() => {
                   for (const commit of commits) {
@@ -1262,11 +1242,9 @@ export function makeArtifactsEffectClient(
     refResolver.resolve(namespace, repo, given, 'getCommit', { hash: 'Read a branch tip with listCommits({ ref, limit: 1 }).' }).pipe(
       Effect.flatMap((hash) =>
         readObject(namespace, repo, 'commit', hash, (res: TransportResponse<ArtifactCommitWire>) =>
-          decodeCommits([res.data]).pipe(
-            Effect.flatMap(([commit]) =>
-              commit ? Effect.succeed(commit) : Effect.fail(new ArtifactsError(`Artifacts API sent no commit for ${hash}`, { status: 0 }))
-            )
-          )
+          res.data === null || res.data === undefined
+            ? Effect.fail(new ArtifactsError(`Artifacts API sent no commit for ${hash}`, { status: 0 }))
+            : Effect.try({ try: () => decodeCommit(res.data, hash), catch: toArtifactsError })
         )
       )
     );
@@ -1324,7 +1302,7 @@ export function makeArtifactsEffectClient(
         Effect.gen(function* () {
           const atLabel = target.ref || resolved;
           let commit: ArtifactCommit;
-          if (FULL_HASH_RE.test(resolved)) {
+          if (isFullHash(resolved)) {
             commit = yield* getCommit(namespace, repo, resolved);
           } else {
             const page = yield* listCommits(namespace, repo, { ref: resolved, limit: 1 });

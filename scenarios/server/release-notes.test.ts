@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
+import { readerAt } from './snapshot';
 import { gen, provide as provideEffect, runPromise } from 'effect/Effect';
 import { provide as provideLayer } from 'effect/Layer';
 import { createArtifactsClient } from '@cloudflare/artifacts';
+import type { ArtifactCommit, PaginatedResult } from '@cloudflare/artifacts';
 import { ArtifactsService, makeArtifactsLayer, makeProxyTransportLayer } from '@cloudflare/artifacts/effect';
 import { SCENARIO_USER_HEADER, createScenarioHandler } from './scenarioServer';
 
@@ -45,13 +47,14 @@ test('Effect client: paginates a 250-commit history', async () => {
   );
   const program = gen(function* () {
     const artifacts = yield* ArtifactsService;
-    const pages = [];
-    for (let offset = 0; ; offset += 100) {
-      const page = yield* artifacts.listCommits('tenant-a', 'long-history', { limit: 100, offset });
+    const pages: ArtifactCommit[] = [];
+    let ref: string | undefined;
+    while (pages.length < 1000) {
+      const page: PaginatedResult<ArtifactCommit> = yield* artifacts.listCommits('tenant-a', 'long-history', { ref, limit: 100, offset: pages.length });
+      if (!page.items.length) {break;}
+      ref ??= page.items[0]?.hash;
       pages.push(...page.items);
-      if (!page.hasMore) {
-        break;
-      }
+      if (!page.hasMore) {break;}
     }
     return pages;
   });
@@ -59,4 +62,24 @@ test('Effect client: paginates a 250-commit history', async () => {
   expect(commits).toHaveLength(250);
   expect(commits[0]?.message).toBe('Commit 250');
   expect(commits.at(-1)?.message).toBe('Commit 1');
+});
+
+test('a reader pinned to history keeps its file list and bytes when a newer revision opens', async () => {
+  const layer = makeArtifactsLayer().pipe(
+    provideLayer(makeProxyTransportLayer({ baseUrl: 'http://backend.local/api/artifacts', fetch: inProcessFetch('alice') }))
+  );
+  const run = gen(function* () {
+    const sdk = yield* ArtifactsService;
+    const { items } = yield* sdk.listCommits('tenant-a', 'storefront');
+    const old = items.at(-1);
+    const head = items[0];
+    if (!old || !head) {throw new Error('Missing history');}
+    const first = readerAt(sdk, 'tenant-a', 'storefront', old);
+    const latest = readerAt(sdk, 'tenant-a', 'storefront', head);
+    expect(yield* first.paths()).toContain('src/legacy/discounts.ts');
+    expect(yield* latest.paths()).toContain('src/pricing/discounts.ts');
+    expect((yield* first.file('src/legacy/discounts.ts')).file.contents).toContain('0.1');
+    expect(first.ref).toBe(old.hash);
+  });
+  await runPromise(provideEffect(run, layer));
 });

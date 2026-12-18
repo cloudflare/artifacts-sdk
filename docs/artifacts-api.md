@@ -118,6 +118,11 @@ folders go 64 levels deep (as deep as the listing reaches). Any other error fail
 next to Artifacts and answer the browser in one response, through the
 SDK-only route `GET …/repos/:repo/_sdk/paths`.
 
+Before a commit or log page enters the cache, the SDK checks 40-character
+hex hashes, parents, identities, messages and timestamps. A single commit
+read must answer with the requested hash. Malformed data fails with an
+`ArtifactsError` of status 0. No entry from a malformed page is cached.
+
 Commit JSON (REST and binding are identical):
 
 ```json

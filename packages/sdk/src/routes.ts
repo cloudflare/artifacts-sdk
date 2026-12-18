@@ -7,7 +7,7 @@ import type { HttpMethod, TransportRequest } from './transport.js';
 
 export const REPO_NAME_RULE = 'Repository names start with a letter or digit, then letters, digits, ".", "_" or "-"';
 
-const HASH_RE = /^[0-9a-f]{40}$/i;
+export const HASH_RE = /^[0-9a-f]{40}$/i;
 
 /**
  * The namespace segment that means "the proxy's default binding":

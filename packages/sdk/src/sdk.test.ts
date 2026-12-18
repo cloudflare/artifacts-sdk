@@ -997,6 +997,40 @@ describe('@cloudflare/artifacts', () => {
     await expect(client.deleteNamespace('ns')).resolves.toBeUndefined();
   });
 
+  it('invalid commits from a log or a single read never enter the cache', async () => {
+    const { commit, commitWire } = treeFixture(['README.md']);
+    for (const bad of [{ parents: undefined }, { parents: ['bad'] }, { author: null }, { treeHash: '' }, { message: 1 }, { committedAt: 1e20 }]) {
+      let calls = 0;
+      const client = createArtifactsClient({ baseUrl: 'https://app.test', fetch: async (url) => {
+        calls++;
+        const invalid = { ...commitWire, ...bad };
+        return restEnvelope(String(url).includes('/log') ? [commitWire, invalid] : invalid);
+      } });
+      await expect(client.listCommits('ns', 'app')).rejects.toMatchObject({ _tag: 'ArtifactsError', status: 0 });
+      await expect(client.getCommit('ns', 'app', commit)).rejects.toMatchObject({ _tag: 'ArtifactsError', status: 0 });
+      expect(calls).toBe(2);
+    }
+    const fetch = vi.fn(async () => restEnvelope({ ...commitWire, hash: hex(8080) }));
+    const client = createArtifactsClient({ baseUrl: 'https://app.test', fetch });
+    for (let i = 0; i < 2; i++) {
+      await expect(client.getCommit('ns', 'app', commit)).rejects.toMatchObject({ _tag: 'ArtifactsError', status: 0 });
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches a mismatched commit and caches the next valid response', async () => {
+    const fixture = treeFixture(['README.md']);
+    const repo = fixture.repo({ readCommit: vi.fn()
+      .mockResolvedValueOnce({ ...fixture.commitWire, hash: hex(222) })
+      .mockResolvedValue({ ...fixture.commitWire, future: true }) });
+    const client = createArtifactsClient({ transport: createBindingTransport({ namespaces: { ns: fixture.binding(repo) } }) });
+    const read = () => client.getCommit('ns', 'app', fixture.commit);
+    await expect(read()).rejects.toMatchObject({ status: 0 });
+    expect(await read()).toMatchObject({ hash: fixture.commit, future: true });
+    expect(await read()).toMatchObject({ hash: fixture.commit });
+    expect(repo.readCommit).toHaveBeenCalledTimes(2);
+  });
+
   it('commitDiff on a shallow import\'s oldest commit diffs against an empty tree', async () => {
     const mock = createMockArtifactsTransport({ latencyMs: 0 });
     const tip = (await createArtifactsClient({ transport: mock }).repo('acme-agents', 'agent-checkout-app').commits({ limit: 1 })).items[0]!;
