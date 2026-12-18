@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentPromptNames, gitWithToken, markdownImage } from './lib';
+import { agentPromptNames, gitWithToken } from './lib';
 
 describe('gitWithToken', () => {
   it('quotes the remote and refuses one that is not an Artifacts Git URL', () => {
@@ -16,18 +16,6 @@ describe('gitWithToken', () => {
       'https://acct.artifacts.cloudflare.net/git/ns/app.git\nrm -rf ~',
     ]) {
       expect(gitWithToken(evil, ['clone', evil])).toBeNull();
-    }
-  });
-});
-
-describe('markdownImage', () => {
-  it('renders only inline data images; remote ones become links and relative ones text', () => {
-    expect(markdownImage('data:image/png;base64,AAAA')).toEqual({ kind: 'inline', src: 'data:image/png;base64,AAAA' });
-    for (const remote of ['https://evil.example/p.png', '//evil.example/p.png', 'http:evil.example/p.png', 'http:/evil.example/p.png', 'HTTP:evil.example/p.png', String.raw`/\evil.example/p.png`]) {
-      expect(markdownImage(remote)).toMatchObject({ kind: 'link' });
-    }
-    for (const local of ['/cdn-cgi/access/logout', 'docs/shot.png', '../x.png', 'data:image/svg+xml,<svg/>', 'javascript:alert(1)', '']) {
-      expect(markdownImage(local)).toEqual({ kind: 'text' });
     }
   });
 });

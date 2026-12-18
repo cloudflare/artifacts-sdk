@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { File } from '@pierre/diffs/react';
-import type { FileTree as FileTreeModel } from '@pierre/trees';
-import { useFileTreeSearch } from '@pierre/trees/react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent, RefObject } from 'react';
 import { Button, ChartPalette, Collapsible, Empty, Input, LinkButton, Popover, Tabs } from '@cloudflare/kumo';
+import { CodeHighlighted, ShikiProvider } from '@cloudflare/kumo/code';
 import {
   ArrowRightIcon,
   ClockCounterClockwiseIcon,
@@ -17,14 +16,16 @@ import {
 } from '@phosphor-icons/react';
 import type { ArtifactCodeSelection, ArtifactCommit, ArtifactRefs, ArtifactTreeNode } from '@cloudflare/artifacts';
 import { useCodeSelection, useCommits, useFile, useFileTree, useLastChanges, useRefs, useRepo } from '@cloudflare/artifacts/react';
-import type { CommitsState, UseAgentContextTrayResult } from '@cloudflare/artifacts/react';
-import { ArtifactFileTree } from './ArtifactFileTree';
+import type { CommitsState, LineRange, UseAgentContextTrayResult } from '@cloudflare/artifacts/react';
+import { ArtifactFileTree, treePaths, useTreeSearch } from './ArtifactFileTree';
+import type { ArtifactFileTreeHandle } from './ArtifactFileTree';
+import { ArtifactsPlainCode, codeLanguage, MAX_LINES } from './components/kumo/artifacts/artifacts-code';
+import { MarkdownContent } from './components/kumo/artifacts/artifacts-previews';
 import { ConnectPushPanel } from './ConnectPushPanel';
 import { downloadFile, formatRelative, subjectOf } from './lib';
-import { MarkdownPreview } from './MarkdownPreview';
 import { href, navigate } from './routes';
 import type { Route } from './routes';
-import { AgentContextPanel, AuthorLabel, pierreOptions, pierreStyle, QueryState, RefSelect, useSlashToSearch } from './shared';
+import { AgentContextPanel, AuthorLabel, QueryState, RefSelect, useSlashToSearch } from './shared';
 
 /** A repo's file is untrusted: a bigger one shows an error instead of being read into the page. */
 const PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
@@ -185,21 +186,24 @@ function LanguagesPanel({ nodes }: { nodes: ReadonlyArray<ArtifactTreeNode> | un
  * search and opens the select.
  */
 function BranchAndSearch({
-  model,
+  search,
+  tree,
+  onPick,
   refs,
   value,
   onChange,
 }: {
-  model: FileTreeModel;
+  search: ReturnType<typeof useTreeSearch>;
+  tree: RefObject<ArtifactFileTreeHandle | null>;
+  onPick: (path: string) => void;
   refs: ArtifactRefs | undefined;
   value: string | undefined;
   onChange: (ref: string | undefined) => void;
 }) {
-  const { isOpen, value: query, open, close, setValue, focusNextMatch, focusPreviousMatch } = useFileTreeSearch(model);
+  const { isOpen, value: query, open: openSearch, close: closeSearch, setValue } = search;
   const inputRef = useRef<HTMLInputElement>(null);
   const [branchOpen, setBranchOpen] = useState(false);
   const timer = useRef<number | null>(null);
-  const openSearch = useCallback(() => open(''), [open]);
   useSlashToSearch(openSearch);
 
   useEffect(() => {
@@ -208,11 +212,6 @@ function BranchAndSearch({
   useEffect(() => () => {
     if (timer.current !== null) {window.clearTimeout(timer.current);}
   }, []);
-
-  const closeSearch = () => {
-    setValue('');
-    close();
-  };
 
   return (
     <div className="flex h-11 shrink-0 items-center gap-1.5 px-2.5">
@@ -265,12 +264,13 @@ function BranchAndSearch({
             if (e.key === 'Escape') {
               e.preventDefault();
               closeSearch();
-            } else if (e.key === 'ArrowDown') {
+            } else if (e.key === 'Enter') {
               e.preventDefault();
-              focusNextMatch();
-            } else if (e.key === 'ArrowUp') {
+              const best = tree.current?.bestMatch();
+              if (best) {onPick(best);}
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault();
-              focusPreviousMatch();
+              tree.current?.focusMatch(e.key === 'ArrowDown' ? 'first' : 'last');
             }
           }}
           className={`min-w-0 bg-transparent text-xs text-kumo-default outline-none transition-opacity duration-150 placeholder:text-kumo-subtle motion-reduce:transition-none ${
@@ -294,16 +294,117 @@ function BranchAndSearch({
   );
 }
 
-/**
- * Box of the last selected line, gutter to end of code, read from the shadow
- * DOM that Pierre's <File> renders into. Falls back to the code pane.
- */
+/** Line numbers in Kumo's `CodeHighlighted` and in the block's plain code table. */
+const GUTTER = '.kumo-line-numbers > div, tbody > tr > td:first-child';
+
+function gutterCells(root: HTMLElement | null): Array<HTMLElement> {
+  return root ? Array.from(root.querySelectorAll<HTMLElement>(GUTTER)) : [];
+}
+
+/** Box of a line, gutter to the pane's right edge. Falls back to the code pane. */
 function selectedLineRect(container: HTMLElement | null, line: number): DOMRect {
-  const root = container?.querySelector('diffs-container')?.shadowRoot;
-  const gutter = root?.querySelector(`[data-column-number="${line}"]`)?.getBoundingClientRect();
-  const code = root?.querySelector(`[data-line="${line}"]`)?.getBoundingClientRect();
-  if (!gutter || !code) {return container?.getBoundingClientRect() ?? new DOMRect();}
-  return new DOMRect(gutter.left, code.top, code.right - gutter.left, code.height);
+  const cell = gutterCells(container)[line - 1]?.getBoundingClientRect();
+  const pane = container?.getBoundingClientRect() ?? new DOMRect();
+  return cell ? new DOMRect(cell.left, cell.top, pane.right - cell.left, cell.height) : pane;
+}
+
+/**
+ * The open file in the Kumo Artifacts block's code view: highlighted when
+ * Kumo bundles the language, plain past `MAX_LINES` lines or for other
+ * formats. Dragging across line numbers picks lines; a band over the code
+ * shows them.
+ */
+function SourceView({
+  path,
+  contents,
+  range,
+  onPick,
+  onPicked,
+}: {
+  path: string;
+  contents: string;
+  range: LineRange | null;
+  /** Each step of a drag, the first with `start: true`. */
+  onPick: (range: LineRange, start: boolean) => void;
+  /** The drag ended on this range. */
+  onPicked: (range: LineRange) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const anchor = useRef<number | null>(null);
+  const [band, setBand] = useState<{ top: number; height: number } | null>(null);
+  const lang = codeLanguage(path);
+  // Like the block, number lines without the final newline.
+  const code = contents.replace(/\r?\n$/, '');
+  const lines = useMemo(() => code.split(/\r?\n/), [code]);
+
+  useLayoutEffect(() => {
+    const cells = gutterCells(root.current);
+    const first = range ? cells[range.start - 1] : undefined;
+    const last = range ? cells[range.end - 1] : undefined;
+    if (!root.current || !first || !last) {
+      setBand(null);
+      return;
+    }
+    const top = root.current.getBoundingClientRect().top;
+    setBand({ top: first.getBoundingClientRect().top - top, height: last.getBoundingClientRect().bottom - first.getBoundingClientRect().top });
+  }, [range, code]);
+
+  // Rows are one height, so the line under the pointer comes from the first row.
+  const lineAt = (clientY: number) => {
+    const cells = gutterCells(root.current);
+    const first = cells[0]?.getBoundingClientRect();
+    if (!first || first.height === 0) {return 1;}
+    return Math.min(cells.length, Math.max(1, Math.floor((clientY - first.top) / first.height) + 1));
+  };
+  const rangeTo = (line: number): LineRange => {
+    const from = anchor.current ?? line;
+    return { start: Math.min(from, line), end: Math.max(from, line) };
+  };
+
+  return (
+    <div
+      ref={root}
+      className="relative min-w-full py-2 [&_.kumo-line-numbers>div]:cursor-pointer [&_.kumo-line-numbers>div:hover]:text-kumo-default [&_tbody>tr>td:first-child]:cursor-pointer"
+      onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+        // Only a press on the line-number column starts a pick.
+        const gutter = gutterCells(root.current)[0]?.getBoundingClientRect();
+        if (e.button !== 0 || !gutter || e.clientX < gutter.left || e.clientX > gutter.right) {return;}
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const line = lineAt(e.clientY);
+        anchor.current = line;
+        onPick({ start: line, end: line }, true);
+      }}
+      onPointerMove={(e) => {
+        if (anchor.current !== null) {onPick(rangeTo(lineAt(e.clientY)), false);}
+      }}
+      onPointerUp={(e) => {
+        if (anchor.current === null) {return;}
+        const picked = rangeTo(lineAt(e.clientY));
+        anchor.current = null;
+        onPicked(picked);
+      }}
+      onPointerCancel={() => {
+        anchor.current = null;
+      }}
+    >
+      {typeof lang === 'string' && lines.length <= MAX_LINES ? (
+        // One grammar per open file, as in the block's code view.
+        <ShikiProvider key={lang} engine="javascript" languages={[lang]}>
+          <CodeHighlighted
+            variant="plain"
+            lang={lang}
+            code={code}
+            showLineNumbers
+            className="pl-1 [&_.kumo-line-numbers]:text-xs [&_.kumo-line-numbers]:text-kumo-subtle [&_.kumo-line-numbers]:opacity-100 [&_.kumo-line-numbers>div]:leading-5 [&_pre]:text-xs! [&_pre]:leading-5!"
+          />
+        </ShikiProvider>
+      ) : (
+        <ArtifactsPlainCode lines={lines} />
+      )}
+      {band && <div aria-hidden className="pointer-events-none absolute inset-x-0 bg-kumo-brand/10" style={band} />}
+    </div>
+  );
 }
 
 /**
@@ -362,14 +463,12 @@ function SendToAgentPopover({
 export function CodePage({
   route,
   log,
-  dark,
   tray,
   notes,
   onSendToAgent,
 }: {
   route: CodeRoute;
   log: CommitsState;
-  dark: boolean;
   tray: UseAgentContextTrayResult;
   notes: ReadonlyMap<string, string>;
   onSendToAgent: (selection: ArtifactCodeSelection, note: string) => void;
@@ -397,10 +496,16 @@ export function CodePage({
     enabled: Boolean(commit && activeFile),
   });
   const lastChange = activeFile ? lastChanges.data?.entries[activeFile.name] : undefined;
-  const [treeModel, setTreeModel] = useState<FileTreeModel | null>(null);
+  const paths = useMemo(() => (tree.data ? treePaths(tree.data) : []), [tree.data]);
+  const search = useTreeSearch();
+  const treeHandle = useRef<ArtifactFileTreeHandle>(null);
   const [preview, setPreview] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const refs = useRefs({ namespace, repo: name });
+  const openFile = (path: string) => {
+    selection.clear();
+    navigate({ page: 'code', namespace, repo: name, ref: route.ref, path });
+  };
   const changeRef = (ref: string | undefined) => {
     selection.clear();
     navigate({ page: 'code', namespace, repo: name, ref, path: route.path });
@@ -408,7 +513,6 @@ export function CodePage({
   const codeRef = useRef<HTMLDivElement>(null);
   // The popover opens once a drag ends, not while lines are still being picked.
   const [composing, setComposing] = useState(false);
-  const onModelReady = useCallback((model: FileTreeModel | null) => setTreeModel(model), []);
 
   const selection = useCodeSelection({
     namespace,
@@ -456,24 +560,15 @@ export function CodePage({
         }`}
       >
         <div className="flex min-h-0 w-[272px] flex-1 flex-col">
-          {treeModel ? (
-            <BranchAndSearch model={treeModel} refs={refs.data} value={route.ref} onChange={changeRef} />
-          ) : (
-            <div className="flex h-11 shrink-0 items-center px-2.5">
-              <RefSelect refs={refs.data} value={route.ref} onChange={changeRef} />
-            </div>
-          )}
+          <BranchAndSearch search={search} tree={treeHandle} onPick={openFile} refs={refs.data} value={route.ref} onChange={changeRef} />
           <div className="min-h-0 flex-1">
             {tree.data ? (
               <ArtifactFileTree
-                nodes={tree.data}
+                ref={treeHandle}
+                paths={paths}
+                query={search.isOpen ? search.value : ''}
                 selectedPath={activeFile?.path ?? null}
-                dark={dark}
-                onSelectNode={(node) => {
-                  selection.clear();
-                  navigate({ page: 'code', namespace, repo: name, ref: route.ref, path: node.path });
-                }}
-                onModelReady={onModelReady}
+                onSelect={openFile}
               />
             ) : (
               <QueryState isLoading={tree.isLoading || log.isLoading} error={tree.error ?? log.error} />
@@ -538,7 +633,7 @@ export function CodePage({
           </a>
         )}
 
-        <div ref={codeRef} className="min-h-0 flex-1 overflow-auto" style={pierreStyle(dark)}>
+        <div ref={codeRef} className="min-h-0 flex-1 overflow-auto">
           {!file.data ? (
             <QueryState isLoading={file.isLoading || tree.isLoading || log.isLoading} error={file.error} />
           ) : file.data.isBinary ? (
@@ -562,27 +657,26 @@ export function CodePage({
               />
             </div>
           ) : isMarkdown && preview ? (
-            <MarkdownPreview content={file.data.file.contents} dark={dark} />
+            // The block's Markdown renderer. Outside <Artifacts> there is no repo router,
+            // so links to other files in the repo stay text.
+            <MarkdownContent
+              source={file.data.file.contents}
+              path={file.data.path}
+              linkTo={() => null}
+              className="mx-auto w-full max-w-3xl px-8 py-7"
+            />
           ) : (
-            <File
-              file={file.data.file}
-              selectedLines={selection.range}
-              disableWorkerPool
-              options={{
-                disableFileHeader: true,
-                enableLineSelection: true,
-                // `selectedLines` makes the selection controlled: Pierre paints a drag only
-                // through these callbacks, so feed every step into the same state.
-                onLineSelectionStart: (range) => {
-                  setComposing(false);
-                  selection.setRange(range);
-                },
-                onLineSelectionChange: (range) => selection.setRange(range),
-                onLineSelected: (range) => {
-                  selection.setRange(range);
-                  setComposing(range !== null);
-                },
-                ...pierreOptions(dark),
+            <SourceView
+              path={file.data.path}
+              contents={file.data.file.contents}
+              range={selection.range}
+              onPick={(range, start) => {
+                if (start) {setComposing(false);}
+                selection.setRange(range);
+              }}
+              onPicked={(range) => {
+                selection.setRange(range);
+                setComposing(true);
               }}
             />
           )}

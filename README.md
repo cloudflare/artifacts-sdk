@@ -45,9 +45,8 @@ pnpm dev   # examples/artifacts-explorer on mock data
 
 To run it against your own account behind Cloudflare Access, see
 [examples/artifacts-explorer/README.md](examples/artifacts-explorer/README.md).
-Artifacts Explorer is built with [Kumo](https://github.com/cloudflare/kumo),
-[`@pierre/trees`](https://www.npmjs.com/package/@pierre/trees) and
-[`@pierre/diffs`](https://www.npmjs.com/package/@pierre/diffs) (Apache-2.0).
+Artifacts Explorer is built with [Kumo](https://github.com/cloudflare/kumo) and
+the file tree, code, diff and Markdown views of its Artifacts block.
 
 To show your team's repos with the Kumo Artifacts block, start from
 [templates/artifacts-starter](templates/artifacts-starter/README.md): one Worker

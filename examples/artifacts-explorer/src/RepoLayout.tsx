@@ -128,7 +128,6 @@ export function RepoLayout({ route, chrome }: { route: RepoPage; chrome: ChromeP
           <CodePage
             route={route}
             log={log}
-            dark={chrome.dark}
             tray={tray}
             notes={notes}
             onSendToAgent={(picked, note) => {
@@ -138,7 +137,7 @@ export function RepoLayout({ route, chrome }: { route: RepoPage; chrome: ChromeP
           />
         )}
         {(route.page === 'commits' || route.page === 'history') && <CommitsPage key={`${route.page}:${route.ref ?? ''}`} route={route} />}
-        {(route.page === 'commit' || route.page === 'compare') && <DiffPage route={route} dark={chrome.dark} />}
+        {(route.page === 'commit' || route.page === 'compare') && <DiffPage route={route} />}
         {route.page === 'settings' && <SettingsPage route={route} repo={repo} chrome={chrome} />}
       </PageCard>
     </div>
