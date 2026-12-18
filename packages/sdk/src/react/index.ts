@@ -995,6 +995,7 @@ export interface CreateFromTemplateState extends MutationState<CreateFromTemplat
   /**
    * `importing` while Artifacts copies the template (it reports no percentage,
    * so show elapsed time from `startedAt`), then `done` or `error`.
+   * On `done`, check `data.outcome` before assuming this request created the repo.
    */
   phase: 'idle' | 'importing' | 'done' | 'error';
   /** `Date.now()` when the current import started, or `null`. */

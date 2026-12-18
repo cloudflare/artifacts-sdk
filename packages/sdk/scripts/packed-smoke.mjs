@@ -83,6 +83,8 @@ await act(async () => {
   await latest.template.mutate({ repo: 'from-starter', template: starter });
 });
 assert.equal(latest.template.data?.repo.name, 'from-starter');
+assert.equal(latest.template.data?.outcome, 'confirmed');
+assert.equal(latest.template.data?.refsStatus, 'available');
 await act(async () => {
   await latest.template.mutate({ repo: 'edge-auth-worker', template: starter }).catch(() => undefined);
 });

@@ -681,6 +681,7 @@ describe('@cloudflare/artifacts', () => {
 
     const created = await client.createFromTemplate('tenant', 'site', { url, depth: 1 });
     expect(busyOnce).toBe(false);
+    expect(created).toMatchObject({ outcome: 'confirmed', refsStatus: 'available' });
     expect(created.repo.default_branch).toBe('main'); // what Artifacts stores after an import
     expect(created.defaultBranch).toBe('master'); // what git HEAD says
     expect(created.template).toEqual({ url, depth: 1 });
@@ -689,7 +690,7 @@ describe('@cloudflare/artifacts', () => {
     expect(raw.status).toBe(201);
     await expect(client.createFromTemplate('tenant', 'site', { url })).rejects.toMatchObject({ status: 409 });
 
-    // A gateway timeout while the import still finishes, then a failed branch read: the repo exists, so it is a success.
+    // A gateway timeout while the import still finishes, then a failed branch read: the outcome is uncertain.
     let timeoutOnce = true;
     const flaky: ArtifactsTransport = {
       async request<T>(req: TransportRequest) {
@@ -705,11 +706,14 @@ describe('@cloudflare/artifacts', () => {
       },
     };
     const direct = createArtifactsClient({ transport: flaky, engine: { allowTemplateUrl: { hosts: ['github.com'] }, maxRetries: 0 } });
-    expect(await direct.createFromTemplate('tenant', 'site2', { url })).toMatchObject({ repo: { name: 'site2' }, defaultBranch: null });
-    // A timeout is a success only for a repo this import made: not one already there, nor one from another source.
+    expect(await direct.createFromTemplate('tenant', 'site2', { url })).toMatchObject({ repo: { name: 'site2' }, defaultBranch: null, outcome: 'unconfirmed', refsStatus: 'unavailable' });
+    // A competing import can even have the same source.
     const timesOut: ArtifactsTransport = {
       async request<T>(req: TransportRequest) {
         if (req.path.endsWith('/import')) {
+          if (req.path.includes('/competing/')) {
+            await mock.request({ ...req, body: { url, read_only: false, depth: 2 } });
+          }
           if (req.path.includes('/raced/')) {
             await mock.request({ method: 'POST', path: '/namespaces/tenant/repos/raced/import', body: { url: 'https://github.com/someone/else' } });
           }
@@ -719,8 +723,9 @@ describe('@cloudflare/artifacts', () => {
       },
     };
     const unlucky = createArtifactsClient({ transport: timesOut, engine: { allowTemplateUrl: { hosts: ['github.com'] }, maxRetries: 0 } });
+    await expect(unlucky.createFromTemplate('tenant', 'competing', { url, depth: 1 }, { readOnly: true })).rejects.toMatchObject({ status: 409, code: 10_201 });
     await expect(unlucky.createFromTemplate('tenant', 'site', { url })).rejects.toMatchObject({ status: 409, code: 10_201 });
-    await expect(unlucky.createFromTemplate('tenant', 'raced', { url })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('someone/else') });
+    await expect(unlucky.createFromTemplate('tenant', 'raced', { url })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('different source') });
 
     // One rule for app and server: https, no credentials or port, then the server's host list.
     for (const [bad, status] of [
@@ -1360,6 +1365,30 @@ describe('@cloudflare/artifacts', () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     await expect(client.getRepo('acme-agents', 'agent-checkout-app', { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('the template proxy reports an unconfirmed import as a conflict without retrying the write', async () => {
+    const mock = createMockArtifactsTransport({ latencyMs: 0, includeDefaultData: false, repos: { tenant: {} } });
+    let writes = 0;
+    const transport: ArtifactsTransport = {
+      async request<T>(req: TransportRequest) {
+        const answer = await mock.request<T>(req);
+        if (req.method === 'POST') {
+          writes++;
+          throw createArtifactsError('Gateway timeout', 504);
+        }
+        return answer;
+      },
+    };
+    const proxy = createArtifactsHandler({
+      transport, authorize: allowAll, filterRepos: () => [], allowTemplateUrl: { hosts: ['example.test'] },
+    });
+    const res = await proxy(new Request('https://app.test/namespaces/tenant/repos/site/_sdk/from-template', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: 'https://example.test/same' }),
+    }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ success: false, result: null });
+    expect(writes).toBe(1);
   });
 
   it('createFromTemplate needs engine.allowTemplateUrl on a binding or the mock, and then imports', async () => {
