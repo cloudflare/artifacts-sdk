@@ -3,6 +3,10 @@
 Every Promise method is an Effect v4 program underneath. Use the Effect client
 for retries, interruption, typed errors and composition in servers and jobs.
 
+For a viewer or job, use [separate reader, writer and token services](read-only.md#effect-services)
+to declare which operations the program needs. The example below provides
+the full client.
+
 ## Before you begin
 
 - `pnpm add @cloudflare/artifacts effect`: the SDK depends on Effect 4 already; add it yourself because your code imports from it.

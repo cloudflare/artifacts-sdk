@@ -27,6 +27,9 @@ function checkNodeNextTypes(dir, sdk) {
   lines.push(`
 import { createArtifactsLoaders } from '@cloudflare/artifacts';
 import { createReadOnlyArtifactsClient, createReadOnlyBindingTransport, type ReadOnlyArtifactsWorkerBinding } from '@cloudflare/artifacts/server';
+import { ArtifactsReader, ArtifactsWriter, ArtifactsTokenIssuer, makeArtifactsReaderLayer, makeTransportLayer } from '@cloudflare/artifacts/effect';
+import { Effect, Layer } from 'effect';
+
 declare const binding: ReadOnlyArtifactsWorkerBinding;
 const reader = createReadOnlyArtifactsClient({ binding });
 const refs: Promise<import('@cloudflare/artifacts').ArtifactRefs> = reader.listRefs('app');
@@ -43,6 +46,25 @@ reader.effect;
 const namespaces = { demo: binding };
 createArtifactsLoaders(createReadOnlyArtifactsClient({ namespaces }));
 const transport = createReadOnlyBindingTransport({ namespaces });
+const layer = makeArtifactsReaderLayer().pipe(Layer.provide(makeTransportLayer(transport)));
+const read = Effect.gen(function* () {
+  const service = yield* ArtifactsReader;
+  // @ts-expect-error Reader is not an issuer.
+  service.createToken('demo', { repo: 'app', scope: 'read' });
+  return yield* service.listRefs('demo', 'app');
+});
+Effect.runPromise(read.pipe(Effect.provide(layer)));
+const write = Effect.gen(function* () {
+  const writer = yield* ArtifactsWriter;
+  const receipt = yield* writer.createRepo('demo', { name: 'app' });
+  // @ts-expect-error No implicit token in a writer receipt.
+  receipt.token;
+  const issuer = yield* ArtifactsTokenIssuer;
+  // @ts-expect-error Token management does not grant repository mutations.
+  issuer.deleteRepo('demo', 'app');
+});
+// @ts-expect-error Supplying only the reader leaves two requirements unsatisfied.
+Effect.runPromise(write.pipe(Effect.provide(layer)));
 `);
   writeFileSync(join(dir, 'type-probe.ts'), `${lines.join('\n')}\n`);
   writeFileSync(

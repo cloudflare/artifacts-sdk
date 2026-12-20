@@ -1,4 +1,4 @@
-import { checkReadAccess } from './access.js';
+import { checkAccess } from './access.js';
 import { ArtifactsError, createArtifactsError } from './errors.js';
 import { assertKnownOptions } from './options.js';
 import { LIST_REFS_PAGE_SIZE, REFS_TOKEN_TTL_SECONDS, createRefsReader } from './refs.js';
@@ -408,7 +408,7 @@ function bindingTransport(
     if (!('resource' in parsed)) {
       throw parsed;
     }
-    if (!writable) {checkReadAccess(parsed);}
+    if (!writable) {checkAccess('reader', parsed);}
     const { method } = parsed;
     const unknown = () => fail(404, `Unknown Artifacts route ${method} ${req.path}`);
 

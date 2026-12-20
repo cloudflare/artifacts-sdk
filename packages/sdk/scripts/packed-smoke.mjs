@@ -22,14 +22,23 @@ const client = createArtifactsClient({
   engine: { allowTemplateUrl: { hosts: ['github.com'] } },
 });
 
-// Exercise the read-only API on the published server entry.
+// Independently import the capability services from the packed subpaths.
 const { createReadOnlyArtifactsClient } = await import('@cloudflare/artifacts/server');
+const { ArtifactsReader, makeArtifactsReaderLayer, makeTransportLayer } = await import('@cloudflare/artifacts/effect');
+const { Effect, Layer } = await import('effect');
 const readTransport = createMockArtifactsTransport({ latencyMs: 0 });
 const viewer = createReadOnlyArtifactsClient({ transport: readTransport });
 const handle = viewer.repo(NS, 'agent-checkout-app');
 assert.equal('tokens' in handle, false);
 assert.equal('effect' in viewer, false);
 assert.equal((await handle.get()).name, 'agent-checkout-app');
+const reads = makeArtifactsReaderLayer().pipe(Layer.provide(makeTransportLayer(readTransport)));
+const program = Effect.gen(function* () {
+  const reader = yield* ArtifactsReader;
+  assert.equal('createRepo' in reader, false);
+  return yield* reader.getRepo(NS, 'agent-checkout-app');
+});
+assert.equal((await Effect.runPromise(program.pipe(Effect.provide(reads)))).name, 'agent-checkout-app');
 
 // The store without React: it runs a definition, and its errors are the main entry's classes.
 const store = createArtifactsStore();

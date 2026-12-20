@@ -56,6 +56,59 @@ You can also pass `{ transport }` for REST, a proxy, the mock or another
 trusted transport. Use one source per client. Construct the reader inside
 the request and keep the binding and credentials in trusted server code.
 
+## Effect services
+
+A job declares the service it needs. Provide its transport privately to
+the layer so the job cannot obtain the full transport from the layer.
+
+```ts
+import { Effect, Layer } from 'effect';
+import {
+  ArtifactsReader,
+  makeArtifactsReaderLayer,
+  makeTransportLayer,
+} from '@cloudflare/artifacts/effect';
+import { createReadOnlyBindingTransport } from '@cloudflare/artifacts/server';
+
+const transport = createReadOnlyBindingTransport({
+  namespaces: { 'acme-agents': env.ARTIFACTS },
+});
+const reads = makeArtifactsReaderLayer().pipe(
+  Layer.provide(makeTransportLayer(transport)),
+);
+
+const job = Effect.gen(function* () {
+  const repos = yield* ArtifactsReader;
+  return yield* repos.listCommits('acme-agents', 'app', { limit: 10 });
+});
+const history = await Effect.runPromise(job.pipe(Effect.provide(reads)));
+```
+
+| Service | Layer | Operations |
+| --- | --- | --- |
+| `ArtifactsReader` | `makeArtifactsReaderLayer()` | Repository and namespace reads, refs, files, history and diffs |
+| `ArtifactsWriter` | `makeArtifactsWriterLayer()` | Namespace and repository mutations, including fork, import and templates |
+| `ArtifactsTokenIssuer` | `makeArtifactsTokenIssuerLayer()` | Create, list and revoke repository tokens |
+
+For an administrative program that needs several services, combine only
+those layers with `Layer.mergeAll` and supply a transport with the required
+permissions. Use the existing `ArtifactsService`
+when a program deliberately requires the full API.
+
+Creating, importing or forking a repository can issue a write token
+upstream. The writer returns only the repository receipt, including the
+object count when present on a fork. Use the token service for explicit
+credential management.
+
+### Alchemy v2
+
+When using Alchemy's `@alchemy.run/cloudflare/Artifacts`, resolve
+`ReadNamespace` with `ReadNamespaceBinding`. Inside the request, use
+`const binding = yield* client.raw` and pass that binding to
+`createReadOnlyBindingTransport` in the example above. The Alchemy client
+still exposes the raw Worker binding. Give the job only the SDK reader
+layer and keep the Alchemy client in the Worker.
+
 ## What the caller can rely on
 
 - Native ref discovery is required on built-in binding and REST transports.
