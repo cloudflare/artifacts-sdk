@@ -22,3 +22,15 @@ limits reads for an authorized view. Its integration test runs in `pnpm test`.
 | `release-notes` (Node, Vitest) | A server-side job on the Promise and Effect clients, including a 250-commit paginated history (`pnpm test`) |
 
 > Note: `@tanstack/react-query` and `@cloudflare/config` in `scenarios/package.json` are used by `scripts/check-doc-snippets.mjs` (`pnpm check:docs`) to type-check code fences in `docs/`.
+
+## Packed consumer checks
+
+Run `pnpm check:consumers` with Node 24.12 or later, npm and Git.
+The command packs the workspace SDK and installs the dependencies listed in
+`compat/package.json` in a disposable directory. It needs registry access and
+local loopback ports. It runs the [Alchemy Worker](compat/worker.ts) type check,
+exercises the real Alchemy Layer with a fake host, switches viewers in the
+published Kumo block and runs overlapping reads and a Git-backed tree listing
+in workerd. Git writes target a temporary local repository. The suite uses
+no Cloudflare credentials. The Alchemy beta's transitive Effect 4.1 peer
+ranges can produce warnings when tested with Effect 4.2.

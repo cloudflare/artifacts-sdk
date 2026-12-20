@@ -8,9 +8,10 @@ if (!distReact.startsWith('"use client";') && !distReact.startsWith("'use client
   throw new Error('dist/react/index.js must begin with a "use client" directive');
 }
 
-// The store is for any framework: nothing it loads may import React.
+// Follow every reachable chunk so a shared bundle cannot make optional
+// application frameworks or server credentials part of a core import.
 const seen = new Set();
-const pending = ['dist/store/index.js'];
+const pending = ['dist/store/index.js', 'dist/index.js', 'dist/effect/index.js'];
 while (pending.length > 0) {
   const file = pending.pop();
   if (seen.has(file)) {
@@ -19,16 +20,17 @@ while (pending.length > 0) {
   seen.add(file);
   const code = readFileSync(resolve(pkgRoot, file), 'utf8');
   for (const [, spec] of code.matchAll(/(?:^|[;\s])(?:import|export)\s*(?:[^'"]*?\sfrom\s*)?['"]([^'"]+)['"]/gm)) {
-    if (/^react(-dom)?($|\/)/.test(spec)) {
-      throw new Error(`${file} imports ${spec}: dist/store must not load React`);
+    if (/^(?:react(?:-dom)?|alchemy|@alchemy\.run|@cloudflare\/kumo|cloudflare:workers)($|\/)/.test(spec) ||
+      /(?:^|\/)(?:server\/index\.js|binding-[^/]+\.js)$/.test(spec)) {
+      throw new Error(`${file} imports ${spec} from a framework-free entry`);
     }
     if (spec.startsWith('.')) {
       pending.push(join(dirname(file), spec));
     }
   }
 }
-if (seen.size < 2) {
-  throw new Error('dist/store/index.js imports no chunks: the React check above read nothing');
+if (seen.size <= 3) {
+  throw new Error('dist/store/index.js imports no chunks: the dependency check above read nothing');
 }
 
 const pkg = JSON.parse(readFileSync(resolve(pkgRoot, 'package.json'), 'utf8'));
