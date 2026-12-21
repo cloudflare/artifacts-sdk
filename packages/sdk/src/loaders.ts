@@ -2,7 +2,7 @@ import type { ArtifactsClient } from './client.js';
 import { ArtifactsError, ArtifactsIsDirectoryError, ArtifactsNotFoundError, ArtifactsRefNotFoundError, createArtifactsError, overMaxBytes } from './errors.js';
 import { DEFAULT_DIFF_MAX_CHANGED_PATHS, DIFF_LIST_FOUND_PAST_WALK_CAPS } from './options.js';
 import type { InternalDiffOptions } from './options.js';
-import { FULL_HASH_RE, QUALIFIED_REF_RE, advertisedTip } from './revision.js';
+import { FULL_HASH_RE, checkedTip, planRevision } from './revision.js';
 import { DEFAULT_NAMESPACE } from './routes.js';
 import type {
   ArtifactCommit,
@@ -218,10 +218,6 @@ function call(options: CallOptions): { signal?: AbortSignal } {
   return options?.signal ? { signal: options.signal } : {};
 }
 
-function isRepoEmpty(refs: ArtifactRefs): boolean {
-  return refs.defaultBranch === null && refs.branches.length === 0 && refs.tags.length === 0;
-}
-
 function lastSegment(path: string) {
   const parts = path.split('/').filter(Boolean);
   const name = parts.pop() ?? '';
@@ -274,12 +270,9 @@ export function createArtifactsLoaders(client: Pick<ArtifactsClient,
    */
   const tipFromRefs = async (namespace: string, repo: string, ref: string, opts: CallOptions, cause?: ArtifactsError): Promise<string | null> => {
     const refs = await client.listRefs(namespace, repo, call(opts));
-    if (isRepoEmpty(refs)) {
-      return null;
-    }
-    const found = advertisedTip(refs, ref);
-    if (found) {return found;}
-    throw new ArtifactsRefNotFoundError(`Ref "${ref || 'HEAD'}" not found in repo "${repo}"`, cause?.errors, cause?.retryAfterSeconds);
+    const tip = checkedTip(refs, repo, ref, cause);
+    if (tip instanceof ArtifactsError) {throw tip;}
+    return tip;
   };
 
   /**
@@ -289,15 +282,16 @@ export function createArtifactsLoaders(client: Pick<ArtifactsClient,
    * nothing, the refs tell an empty repo (`null`) from a missing ref.
    */
   const resolveCommit = async (namespace: string, repo: string, ref: string, opts: CallOptions): Promise<string | null> => {
-    if (QUALIFIED_REF_RE.test(ref)) {
-      return tipFromRefs(namespace, repo, ref, opts);
+    const plan = planRevision(ref);
+    if (plan.policy === 'fresh' && plan.source === 'refs') {
+      return tipFromRefs(namespace, repo, plan.ref, opts);
     }
     let notFound: ArtifactsError | undefined;
     try {
-      if (FULL_HASH_RE.test(ref)) {
-        return (await client.getCommit(namespace, repo, ref, call(opts))).hash;
+      if (plan.policy === 'pinned') {
+        return (await client.getCommit(namespace, repo, plan.hash, call(opts))).hash;
       }
-      const tip = (await client.listCommits(namespace, repo, ref ? { ref, limit: 1 } : { limit: 1 }, call(opts))).items[0];
+      const tip = (await client.listCommits(namespace, repo, plan.ref ? { ref: plan.ref, limit: 1 } : { limit: 1 }, call(opts))).items[0];
       if (tip) {
         return tip.hash;
       }
@@ -382,7 +376,9 @@ export function createArtifactsLoaders(client: Pick<ArtifactsClient,
 
     commits: async ({ namespace, repo, ref, offset }, opts) => {
       const ns = namespaceOf(namespace);
-      const at = QUALIFIED_REF_RE.test(ref) ? await tipFromRefs(ns, repo, ref, opts) : ref;
+      const plan = planRevision(ref);
+      const at = plan.policy === 'pinned' ? plan.hash
+        : plan.source === 'refs' ? await tipFromRefs(ns, repo, plan.ref, opts) : plan.ref ?? '';
       if (at === null) {
         return { items: [], hasMore: false };
       }
