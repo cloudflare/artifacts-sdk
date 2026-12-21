@@ -1,7 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { ArtifactsError, ArtifactsRefNotFoundError, createArtifactsError } from '../errors.js';
 import type { ArtifactRefs } from '../types.js';
-import { FULL_HASH_RE, QUALIFIED_REF_RE, advertisedTip } from '../revision.js';
+import { FULL_HASH_RE, QUALIFIED_REF_RE, planRevision } from '../revision.js';
 import type { ObjectCache } from './object-cache.js';
 
 /** How long a client trusts the tips of a ref list it read; past this, a branch or `HEAD` read reads the list again. */
@@ -59,8 +59,8 @@ type RefForm =
   /** Omitted, `''` or `HEAD`: the repo's real default branch (git `HEAD`). */
   | { kind: 'default' }
   /** A qualified `refs/heads/…` or `refs/tags/…`: its tip in its own advertised list. */
-  | { kind: 'qualified'; raw: string }
-  /** An unqualified branch or tag name, or a full hash: Artifacts resolves both as they are. */
+  | { kind: 'qualified'; ref: string }
+  /** An unqualified name or full hash. */
   | { kind: 'exact'; ref: string }
   /** A short hash, or a branch or tag whose name looks like one. */
   | { kind: 'short'; value: string }
@@ -122,10 +122,7 @@ function refForm(ref: string | undefined, call: string, want: RefWant): RefForm 
     return { kind: 'bad', error: createArtifactsError(`${call}: "." is not a ref: pass a branch or tag name, or a commit hash`, 400) };
   }
   if (full) {
-    return { kind: 'qualified', raw: ref };
-  }
-  if (FULL_HASH_RE.test(name)) {
-    return { kind: 'exact', ref: name.toLowerCase() };
+    return { kind: 'qualified', ref };
   }
   return SHORT_HASH_RE.test(name) ? { kind: 'short', value: name } : { kind: 'exact', ref: name };
 }
@@ -158,19 +155,14 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
     switch (form.kind) {
       case 'bad':
         return form.error;
-      case 'default': {
-        if (want === 'log') {
-          return { ref: undefined };
-        }
-        const hash = advertisedTip(freshRefs, 'HEAD');
-        return hash === null ? ASK : { ref: hash };
+      case 'default':
+      case 'qualified':
+      case 'exact': {
+        const ref = form.kind === 'default' ? 'HEAD' : form.ref;
+        const plan = planRevision(ref, freshRefs, want === 'log' ? 'log' : 'read');
+        if (plan.policy !== 'fresh') {return { ref: plan.hash };}
+        return plan.source === 'refs' ? ASK : { ref: plan.ref };
       }
-      case 'qualified': {
-        const hash = advertisedTip(freshRefs, form.raw);
-        return hash === null ? ASK : { ref: hash };
-      }
-      case 'exact':
-        return { ref: form.ref };
       case 'short': {
         const match = matchShort(namespace, repo, form.value, refs);
         if (match === null || match instanceof ArtifactsError) {
@@ -205,7 +197,7 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
           if (form.kind === 'short') {
             return Effect.fail(unknown(form.value, call, want));
           }
-          return Effect.fail(form.kind === 'qualified' ? refNotFound(form.raw) : noDefaultBranch(repo));
+          return Effect.fail(form.kind === 'qualified' ? refNotFound(form.ref) : noDefaultBranch(repo));
         })
       );
     });
@@ -223,7 +215,7 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
           throw unknownShort(form.value, call);
         }
         if (form.kind === 'qualified') {
-          throw createArtifactsError(`${call} cannot resolve "${form.raw}" without a request: read refs() first (useRefs), or pass a commit hash`, 400);
+          throw createArtifactsError(`${call} cannot resolve "${form.ref}" without a request: read refs() first (useRefs), or pass a commit hash`, 400);
         }
         throw createArtifactsError(`${call} cannot look up the default branch without a request: read refs() first (useRefs), or pass the branch name`, 400);
       }
@@ -236,8 +228,8 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
       Effect.flatMap(Clock.currentTimeMillis, (now) => {
         const form = refForm(ref, call, 'name');
         const inWindow = refsInWindow(namespace, repo, now);
-        const cached = form.kind === 'default' || form.kind === 'qualified' ? advertisedTip(inWindow, ref ?? '') : null;
-        if (cached === null) {
+        const plan = planRevision(ref, inWindow, 'read');
+        if (plan.policy !== 'cached') {
           return resolve(namespace, repo, ref, call, 'name').pipe(
             Effect.flatMap((resolved) =>
               read(resolved).pipe(
@@ -258,16 +250,16 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
             )
           );
         }
-        return read(cached).pipe(
+        return read(plan.hash).pipe(
           Effect.catch((error) =>
             error.isNotFound
               ? listRefs(namespace, repo).pipe(
                   Effect.flatMap((refs) => {
-                    const next = advertisedTip(refs, ref ?? '');
-                    if (next === null) {
-                      return Effect.fail(form.kind === 'qualified' ? refNotFound(form.raw) : noDefaultBranch(repo));
+                    const next = planRevision(ref, refs, 'read');
+                    if (next.policy !== 'cached') {
+                      return Effect.fail(form.kind === 'qualified' ? refNotFound(form.ref) : noDefaultBranch(repo));
                     }
-                    return next === cached ? Effect.fail(error) : read(next);
+                    return next.hash === plan.hash ? Effect.fail(error) : read(next.hash);
                   })
                 )
               : Effect.fail(error)

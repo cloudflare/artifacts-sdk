@@ -104,6 +104,18 @@ describe('createArtifactsLoaders', () => {
     expect(missing).not.toBeInstanceOf(ArtifactsIsDirectoryError);
   });
 
+  it('never substitutes a same-named tag when a pinned commit is missing', async () => {
+    const hash = 'f'.repeat(40);
+    const transport = createMockArtifactsTransport({
+      latencyMs: 0,
+      repos: { acme: { site: { ...site, tags: { [hash]: 0 } } } },
+    });
+    const loaders = createArtifactsLoaders(createArtifactsClient({ transport }));
+    const target = { namespace: 'acme', repo: 'site', path: 'README.md' };
+    await expect(loaders.file({ ...target, ref: hash })).rejects.toBeInstanceOf(ArtifactsRefNotFoundError);
+    expect((await loaders.file({ ...target, ref: `refs/tags/${hash}` })).file.contents).toBe('# v0');
+  });
+
   it('reads again on every call and passes aborts through', async () => {
     const { loaders, paths } = setup();
     const at = { namespace: 'acme', repo: 'site', ref: 'main', path: 'docs' };
