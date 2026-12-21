@@ -76,8 +76,8 @@ test('a reader pinned to history keeps its file list and bytes when a newer revi
     const old = items.at(-1);
     const head = items[0];
     if (!old || !head) {throw new Error('Missing history');}
-    const first = readerAt(sdk, 'tenant-a', 'storefront', old);
-    const latest = readerAt(sdk, 'tenant-a', 'storefront', head);
+    const first = yield* readerAt(sdk, 'tenant-a', 'storefront', old);
+    const latest = yield* readerAt(sdk, 'tenant-a', 'storefront', head);
     expect(yield* first.paths()).toContain('src/legacy/discounts.ts');
     expect(yield* latest.paths()).toContain('src/pricing/discounts.ts');
     expect((yield* first.file('src/legacy/discounts.ts')).file.contents).toContain('0.1');

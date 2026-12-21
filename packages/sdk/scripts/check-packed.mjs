@@ -34,6 +34,13 @@ declare const binding: ReadOnlyArtifactsWorkerBinding;
 const reader = createReadOnlyArtifactsClient({ binding });
 const refs: Promise<import('@cloudflare/artifacts').ArtifactRefs> = reader.listRefs('app');
 reader.repo('app').fileText({ ref: 'HEAD', path: 'README.md' });
+const view: import('@cloudflare/artifacts').RepoSnapshot = await reader.repo('app').snapshot('main');
+await view.getFile('README.md', { maxBytes: 1024 });
+await view.listFilePaths({ maxEntries: 50 });
+// @ts-expect-error A snapshot cannot switch revision while paging.
+await view.listCommits({ ref: 'main' });
+// @ts-expect-error A snapshot never exposes token issuance.
+view.tokens.create({});
 // @ts-expect-error A read-only client has no write access.
 reader.deleteRepo('app');
 // @ts-expect-error Scoped handles have no token capability.
@@ -49,6 +56,8 @@ const transport = createReadOnlyBindingTransport({ namespaces });
 const layer = makeArtifactsReaderLayer().pipe(Layer.provide(makeTransportLayer(transport)));
 const read = Effect.gen(function* () {
   const service = yield* ArtifactsReader;
+  const pinned: import('@cloudflare/artifacts/effect').ArtifactsEffectSnapshot = yield* service.snapshot('demo', 'app');
+  yield* pinned.listCommits({ limit: 1 });
   // @ts-expect-error Reader is not an issuer.
   service.createToken('demo', { repo: 'app', scope: 'read' });
   return yield* service.listRefs('demo', 'app');

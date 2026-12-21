@@ -58,14 +58,12 @@ import type { ArtifactCommit, PaginatedResult } from '@cloudflare/artifacts';
 const history = Effect.gen(function* () {
   const artifacts = yield* ArtifactsService;
   const commits: ArtifactCommit[] = [];
-  let ref: string | undefined;
+  const snapshot = yield* artifacts.snapshot('acme-agents', 'app');
   while (commits.length < 1000) {
-    const page: PaginatedResult<ArtifactCommit> = yield* artifacts.listCommits('acme-agents', 'app', {
-      ref, limit: Math.min(100, 1000 - commits.length), offset: commits.length,
+    const page: PaginatedResult<ArtifactCommit> = yield* snapshot.listCommits({
+      limit: Math.min(100, 1000 - commits.length), offset: commits.length,
     });
-    const head = page.items[0];
-    if (!head) break;
-    ref ??= head.hash;
+    if (!page.items.length) break;
     commits.push(...page.items);
     if (!page.hasMore) break;
   }
@@ -73,10 +71,9 @@ const history = Effect.gen(function* () {
 });
 ```
 
-For a file browser or agent, choose one of those commits and keep its hash
-for paths, bytes and citations. [The snapshot example](https://github.com/cloudflare/artifacts-sdk/blob/main/scenarios/server/snapshot.ts)
-binds the selected hash once and exposes only bounded reads. Open another
-reader to refresh. Check access before creating each reader.
+Use the [same snapshot](snapshots.md) for paths and bytes, and cite
+`snapshot.hash`. Opening a snapshot requires a commit. Use `listCommits`
+directly if an empty repository should return an empty page.
 
 Leave out `ref` (or pass `HEAD`) for the default branch. The SDK reads
 `refs/heads/…`, `refs/tags/…` and `HEAD` (for file reads) at the commit hash

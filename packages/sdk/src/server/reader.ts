@@ -14,10 +14,10 @@ type Multiple = Options & (ReadOnlyBindingTransportOptions | { transport: Artifa
 
 /** Pick methods explicitly. Returning a full client with a narrower TS type
  * would still expose its transport, engine and mutations to JavaScript. */
-function repoReader({ namespace, name, get, refs, commits, commit, tree, fileTree, filePaths,
+function repoReader({ namespace, name, snapshot, get, refs, commits, commit, tree, fileTree, filePaths,
   file, raw, rawUrl, fileText, blob, blobBytes, commitDiff, compareCommits, lastChanges, compareBranches }: RepoHandle) {
   return Object.freeze({
-    namespace, name, get, refs, commits, commit, tree, fileTree, filePaths, file, raw, rawUrl,
+    namespace, name, snapshot, get, refs, commits, commit, tree, fileTree, filePaths, file, raw, rawUrl,
     fileText, blob, blobBytes, commitDiff, compareCommits, lastChanges, compareBranches,
   });
 }
@@ -31,6 +31,7 @@ function reader(client: ArtifactsClient) {
     listReposAcross: client.listReposAcross.bind(client),
     listRepos: client.listRepos.bind(client),
     getRepo: client.getRepo.bind(client),
+    snapshot: client.snapshot.bind(client),
     listRefs: client.listRefs.bind(client),
     listCommits: client.listCommits.bind(client),
     getCommit: client.getCommit.bind(client),
@@ -57,6 +58,7 @@ function namespaceReader(client: ReadOnlyArtifactsClient) {
   return Object.freeze({
     listRepos: client.listRepos.bind(null, DEFAULT_NAMESPACE),
     getRepo: client.getRepo.bind(null, DEFAULT_NAMESPACE),
+    snapshot: client.snapshot.bind(null, DEFAULT_NAMESPACE),
     listRefs: client.listRefs.bind(null, DEFAULT_NAMESPACE),
     listCommits: client.listCommits.bind(null, DEFAULT_NAMESPACE),
     getCommit: client.getCommit.bind(null, DEFAULT_NAMESPACE),

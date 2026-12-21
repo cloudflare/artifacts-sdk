@@ -32,10 +32,15 @@ const handle = viewer.repo(NS, 'agent-checkout-app');
 assert.equal('tokens' in handle, false);
 assert.equal('effect' in viewer, false);
 assert.equal((await handle.get()).name, 'agent-checkout-app');
+const pinned = await handle.snapshot();
+assert.equal((await pinned.listCommits({ limit: 1 })).items[0].hash, pinned.hash);
+assert.equal('tokens' in pinned, false);
 const reads = makeArtifactsReaderLayer().pipe(Layer.provide(makeTransportLayer(readTransport)));
 const program = Effect.gen(function* () {
   const reader = yield* ArtifactsReader;
   assert.equal('createRepo' in reader, false);
+  const view = yield* reader.snapshot(NS, 'agent-checkout-app');
+  assert.equal(view.hash, pinned.hash);
   return yield* reader.getRepo(NS, 'agent-checkout-app');
 });
 assert.equal((await Effect.runPromise(program.pipe(Effect.provide(reads)))).name, 'agent-checkout-app');

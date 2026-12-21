@@ -49,7 +49,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
 }
 
 // The package ships its docs, so `llms.txt` and README links resolve in node_modules.
-for (const file of ['llms.txt', 'docs/quickstart.md', 'docs/artifacts-api.md', 'docs/guides/read-only.md']) {
+for (const file of ['llms.txt', 'docs/quickstart.md', 'docs/artifacts-api.md', 'docs/guides/read-only.md', 'docs/guides/snapshots.md']) {
   if (!existsSync(resolve(pkgRoot, file))) {
     throw new Error(`Missing ${file}: run scripts/copy-docs.mjs before packing`);
   }
