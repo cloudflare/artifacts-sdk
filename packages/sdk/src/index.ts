@@ -3,6 +3,7 @@ export {
   createArtifactsClient,
   type ArtifactsClientConfig,
   type RepoHandle,
+  type RepoSnapshot,
 } from './client.js';
 export {
   ArtifactsConflictError,

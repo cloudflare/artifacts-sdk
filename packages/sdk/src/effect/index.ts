@@ -85,6 +85,8 @@ import { makeObjectCache } from './object-cache.js';
 import { makeTreeReader } from './file-paths.js';
 import { makeReadRetry } from './read-retry.js';
 import type { ObjectKind, ObjectOf } from './object-cache.js';
+import { openSnapshot } from './snapshot.js';
+import type { ArtifactsEffectSnapshot } from './snapshot.js';
 import { makeRefResolver } from './ref-resolver.js';
 import { diffTrees } from './tree-diff.js';
 import type { DiffReader } from './tree-diff.js';
@@ -418,6 +420,8 @@ function repoComparator(params: ListReposAcrossParams): (a: ArtifactRepoListItem
 }
 
 export interface ArtifactsEffectClient {
+  /** Open a fresh, immutable view of one repository revision. */
+  readonly snapshot: (namespace: string, repo: string, ref?: string) => Effect.Effect<ArtifactsEffectSnapshot, ArtifactsError>;
   readonly clearObjectCache: () => void;
   /**
    * Drops the ref list this client keeps for one repo, so the next branch or
@@ -1941,6 +1945,9 @@ export function makeArtifactsEffectClient(
     }, { dataObject: true });
 
   return {
+    snapshot: (namespace, repo, ref) => openSnapshot(
+      { listRefs, listCommits, getCommit, listFilePaths, getFile, getRawFile, getRawFileUrl }, namespace, repo, ref
+    ),
     clearObjectCache: () => {
       objects.forget();
     },
@@ -2017,3 +2024,5 @@ export const makeArtifactsTokenIssuerLayer = (options?: Omit<ArtifactsEngineOpti
   Layer.effect(ArtifactsTokenIssuer, Effect.map(ArtifactsTransportService, (transport) =>
     tokenIssuerService(makeArtifactsEffectClient(restrictTransport(transport, 'tokens'), options))
   ));
+
+export type { ArtifactsEffectSnapshot } from './snapshot.js';

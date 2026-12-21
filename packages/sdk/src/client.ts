@@ -106,10 +106,23 @@ type InRepo<Method> = Method extends (namespace: string, repo: string, ...rest: 
   ? (...rest: Args) => Result
   : never;
 
+type SnapshotReadOptions = { signal?: AbortSignal; maxBytes?: number };
+
+/** Read-only view of one immutable commit. Reopen the snapshot to see newer pushes. */
+export interface RepoSnapshot {
+  readonly hash: string;
+  readonly listFilePaths: (options?: FileTreeOptions & { signal?: AbortSignal }) => Promise<ReadonlyArray<string>>;
+  readonly getFile: (path: string, options?: SnapshotReadOptions) => Promise<ArtifactFileResult>;
+  readonly getRawFile: (path: string, options?: SnapshotReadOptions) => ReturnType<ArtifactsClient['getRawFile']>;
+  readonly getRawFileUrl: (path: string) => string | null;
+  readonly listCommits: (params?: Omit<ListCommitsParams, 'ref'>, options?: { signal?: AbortSignal }) => Promise<PaginatedResult<ArtifactCommit>>;
+}
+
 /** One repo's calls, from `client.repo(namespace, name)`: each is the client method of the same name without `namespace` and `repo`. */
 export interface RepoHandle {
   readonly namespace: string;
   readonly name: string;
+  snapshot: InRepo<ArtifactsClient['snapshot']>;
   get: InRepo<ArtifactsClient['getRepo']>;
   delete: InRepo<ArtifactsClient['deleteRepo']>;
   fork: InRepo<ArtifactsClient['forkRepo']>;
@@ -164,6 +177,7 @@ export class ArtifactsClient {
     return {
       namespace,
       name,
+      snapshot: (ref, options) => this.snapshot(namespace, name, ref, options),
       get: (options) => this.getRepo(namespace, name, options),
       delete: (options) => this.deleteRepo(namespace, name, options),
       fork: (params, options) => this.forkRepo(namespace, name, params, options),
@@ -194,6 +208,28 @@ export class ArtifactsClient {
         revoke: (tokenId, options) => this.revokeToken(namespace, name, tokenId, options),
       },
     };
+  }
+
+  /** Resolve the current tip once. Later reads never follow a moving branch. */
+  async snapshot(namespace: string, repo: string, ref?: string, options?: { signal?: AbortSignal }): Promise<RepoSnapshot> {
+    const view = await run(this.effect.snapshot(namespace, repo, ref), options, 'snapshot');
+    return Object.freeze<RepoSnapshot>({
+      hash: view.hash,
+      listFilePaths: (opts) => {
+        const [limits, call] = splitSignal(opts);
+        return run(view.listFilePaths(limits), call, 'snapshot.listFilePaths');
+      },
+      getFile: (path, opts) => {
+        const [limits, call] = splitSignal(opts);
+        return run(view.getFile(path, limits), call, 'snapshot.getFile');
+      },
+      getRawFile: (path, opts) => {
+        const [limits, call] = splitSignal(opts);
+        return run(view.getRawFile(path, limits), call, 'snapshot.getRawFile');
+      },
+      getRawFileUrl: view.getRawFileUrl,
+      listCommits: (params, opts) => run(view.listCommits(params), opts, 'snapshot.listCommits'),
+    });
   }
 
   /** Empties the commit, tree, blob and ref cache; reads already in flight don't refill it. Call it (or `setSession`) when one client serves another user. */

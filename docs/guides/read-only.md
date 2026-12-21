@@ -33,9 +33,15 @@ returns `null` for a missing repository, the reader reports a 404.
 A read-only binding transport rejects writes and token routes with 403,
 even if given to a full client.
 
-A repo handle can read any revision or file in that repo. To restrict an
-agent to one revision and bounded reads, pass the smaller view in the
-[snapshot example](https://github.com/cloudflare/artifacts-sdk/blob/main/scenarios/server/snapshot.ts).
+For a viewer that should stay on one commit, pass a [snapshot](snapshots.md).
+
+```ts
+const snapshot = await app.snapshot('refs/heads/main');
+const files = await snapshot.listFilePaths({ maxEntries: 500 });
+```
+
+If your application needs to enforce hard limits, wrap the snapshot with the
+[bounded reader](https://github.com/cloudflare/artifacts-sdk/blob/main/scenarios/server/snapshot.ts).
 
 ## Several bindings or a transport
 

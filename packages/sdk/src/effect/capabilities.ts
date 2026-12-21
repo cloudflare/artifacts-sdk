@@ -3,11 +3,11 @@ import type { CreateRepoResult, ForkRepoResult } from '../types.js';
 import type { ArtifactsEffectClient } from './index.js';
 
 export function readerService(client: ArtifactsEffectClient) {
-  const { listNamespaces, getNamespace, listReposAcross, listRepos, getRepo, listRefs, listCommits,
+  const { snapshot, listNamespaces, getNamespace, listReposAcross, listRepos, getRepo, listRefs, listCommits,
     getCommit, getTree, getFileTree, listFilePaths, getFile, getFileText, getRawFile, getRawFileUrl,
     getBlob, getBlobBytes, getCommitDiff, compareCommits, compareBranches, lastChanges } = client;
   return Object.freeze({
-    listNamespaces, getNamespace, listReposAcross, listRepos, getRepo, listRefs, listCommits,
+    snapshot, listNamespaces, getNamespace, listReposAcross, listRepos, getRepo, listRefs, listCommits,
     getCommit, getTree, getFileTree, listFilePaths, getFile, getFileText, getRawFile, getRawFileUrl,
     getBlob, getBlobBytes, getCommitDiff, compareCommits, compareBranches, lastChanges,
   });
