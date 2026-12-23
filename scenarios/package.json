@@ -7,7 +7,7 @@
     "dev": "vite --port 5190",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
-    "test": "tsc --noEmit && playwright test"
+    "test": "tsc --noEmit && node compat/tree.mjs --revisions-only && playwright test"
   },
   "dependencies": {
     "@cloudflare/artifacts": "workspace:*",
@@ -26,6 +26,8 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.4",
     "effect": "catalog:",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261208.1",
     "tailwindcss": "^4.1.14",
     "typescript": "catalog:",
     "vite": "^7.1.9",

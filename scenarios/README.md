@@ -31,6 +31,18 @@ The command packs the workspace SDK and installs the dependencies listed in
 local loopback ports. It runs the [Alchemy Worker](compat/worker.ts) type check,
 exercises the real Alchemy Layer with a fake host, switches viewers in the
 published Kumo block and runs overlapping reads and a Git-backed tree listing
-in workerd. Git writes target a temporary local repository. The suite uses
-no Cloudflare credentials. The Alchemy beta's transitive Effect 4.1 peer
+in workerd.
+
+The [revision checks](compat/revisions.worker.mjs) run in CI with
+`pnpm scenarios` against the workspace SDK, and with `pnpm check:consumers`
+against the packed SDK. Both runs compare the SDK with
+direct binding reads on the same local Git repository. Two pushes exercise a
+moving branch, a pinned snapshot and a branch named after the previous
+commit's prefix. The checks also cover empty logs, pagination past the end
+and a missing repository. Miniflare handles some ref forms differently from
+[production](../docs/artifacts-api.md#simulator-vs-production), so the
+fixture compares SDK HEAD and qualified reads with the known default branch.
+
+Git writes target a temporary loopback repository. The suite uses no
+Cloudflare credentials. The Alchemy beta's transitive Effect 4.1 peer
 ranges can produce warnings when tested with Effect 4.2.
