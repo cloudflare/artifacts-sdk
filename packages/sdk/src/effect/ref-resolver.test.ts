@@ -12,6 +12,7 @@ const branches = (...names: Array<string>) => names.map((name, i) => ({ name, ha
 function setup(server: ArtifactRefs | ArtifactsError) {
   const state = { server, cached: undefined as RefsEntry | undefined, reads: 0 };
   const resolver = makeRefResolver({
+    refCacheTtlMs: 30_000,
     cache: { refs: () => state.cached },
     listRefs: () =>
       Effect.suspend(() => {
@@ -48,7 +49,7 @@ describe('ref resolver', () => {
       expect(await run(resolver.resolve('ns', 'app', ref, 'listCommits', 'log'))).toBeUndefined();
     }
     expect(state.reads).toBe(0);
-    expect(() => resolver.resolveNow('ns', 'app', 'refs/tags/master', 'getRawFileUrl')).toThrow('read refs() first');
+    expect(() => resolver.resolveNow('ns', 'app', 'refs/tags/master', 'getRawFileUrl')).toThrow('snapshot');
     // Never the short name, which git reads as the same-named tag.
     expect(await run(resolver.resolve('ns', 'app', 'HEAD', 'getFile', 'name'))).toBe(hash('1'));
     expect(resolver.resolveNow('ns', 'app', 'HEAD', 'getRawFileUrl')).toBe(hash('1'));
@@ -100,6 +101,7 @@ describe('ref resolver', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     expect(await head()).toBe('on trunk');
     vi.setSystemTime(Date.now() + 31_000);
+    expect(() => resolver.resolveNow('ns', 'app', 'HEAD', 'getRawFileUrl')).toThrow('snapshot');
     expect(await head()).toBe('on main');
     expect(state.reads).toBe(4);
   });

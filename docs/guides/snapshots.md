@@ -17,9 +17,14 @@ const citation = { hash: view.hash, path: readme.path };
 ```
 
 Call `repo.snapshot('refs/heads/main')` again to refresh. Reopening reads
-the branch again, even inside the client's usual 30-second cache window.
+the branch again, even when you opt into caching with `engine.refCacheTtlMs`.
 The first snapshot keeps its original hash. To reproduce a citation, pass
 that hash to `repo.snapshot(hash)`.
+
+For a raw URL from `HEAD` or a qualified name, use
+`(await repo.snapshot(ref)).getRawFileUrl(path)`. The synchronous
+`repo.rawUrl` can only resolve those names if you opted into ref caching
+and the cached tip is still valid. You can always pass a full hash.
 
 Omit the ref or pass `HEAD` to follow the default branch when opening.
 A short name prefers a tag. Use `refs/heads/release` and `refs/tags/release`

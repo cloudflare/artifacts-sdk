@@ -4,8 +4,6 @@ import type { ArtifactRefs } from '../types.js';
 import { FULL_HASH_RE, QUALIFIED_REF_RE, planRevision } from '../revision.js';
 import type { ObjectCache } from './object-cache.js';
 
-/** How long a client trusts the tips of a ref list it read; past this, a branch or `HEAD` read reads the list again. */
-const REFS_WINDOW_MS = 30_000;
 /**
  * What a caller needs back: a ref Artifacts resolves (`HEAD` becomes the
  * default branch's tip hash), the same but `undefined` for `HEAD` (`log`
@@ -15,6 +13,7 @@ const REFS_WINDOW_MS = 30_000;
 export type RefWant = 'name' | 'log' | { readonly hash: string };
 
 export interface RefResolverDeps {
+  readonly refCacheTtlMs?: number;
   readonly cache: Pick<ObjectCache, 'refs'>;
   readonly listRefs: (namespace: string, repo: string) => Effect.Effect<ArtifactRefs, ArtifactsError>;
 }
@@ -31,7 +30,7 @@ export interface RefResolverDeps {
 export interface RefResolver {
   resolve(namespace: string, repo: string, ref: string | undefined, call: string, want: 'log'): Effect.Effect<string | undefined, ArtifactsError>;
   resolve(namespace: string, repo: string, ref: string | undefined, call: string, want: Exclude<RefWant, 'log'>): Effect.Effect<string, ArtifactsError>;
-  /** Only what the cache knows, for a call that must answer at once (a URL): `HEAD` from the last ref list of any age. Throws the 400s. */
+  /** A synchronous URL can use only an explicitly cached tip inside its TTL. */
   resolveNow(namespace: string, repo: string, ref: string, call: string): string;
   /**
    * `read` at the resolved ref. When a branch, tag or `HEAD` tip came from the
@@ -114,10 +113,11 @@ function decide(form: RefForm, want: RefWant, refs: ArtifactRefs | undefined): A
   return plan.source === 'refs' ? ASK : { ref: plan.ref };
 }
 
-export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolver {
+export function makeRefResolver({ cache, listRefs, refCacheTtlMs = 0 }: RefResolverDeps): RefResolver {
   const refsInWindow = (namespace: string, repo: string, now: number): ArtifactRefs | undefined => {
+    if (!refCacheTtlMs) {return undefined;}
     const entry = cache.refs(namespace, repo);
-    return entry && now >= entry.readAt && now - entry.readAt < REFS_WINDOW_MS ? entry.refs : undefined;
+    return entry && now >= entry.readAt && now - entry.readAt < refCacheTtlMs ? entry.refs : undefined;
   };
 
   function resolve(namespace: string, repo: string, ref: string | undefined, call: string, want: 'log'): Effect.Effect<string | undefined, ArtifactsError>;
@@ -146,13 +146,13 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
     resolveNow: (namespace, repo, ref, call) => {
       const want = 'name';
       const form = refForm(ref, call, want);
-      const refs = cache.refs(namespace, repo)?.refs;
+      const refs = refsInWindow(namespace, repo, Date.now());
       const known = decide(form, want, refs);
       if (known === ASK) {
-        if (form.kind === 'qualified') {
-          throw createArtifactsError(`${call} cannot resolve "${form.ref}" without a request: read refs() first (useRefs), or pass a commit hash`, 400);
-        }
-        throw createArtifactsError(`${call} cannot look up the default branch without a request: read refs() first (useRefs), or pass the branch name`, 400);
+        throw createArtifactsError(
+          `${call} cannot resolve "${ref || 'HEAD'}" synchronously. Pass a full commit hash or use (await repo.snapshot(ref)).getRawFileUrl(path).`,
+          400
+        );
       }
       if (known instanceof ArtifactsError) {
         throw known;

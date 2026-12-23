@@ -445,7 +445,12 @@ export class ArtifactsClient {
     return run(this.effect.getRawFile(namespace, repo, params), options, 'getRawFile');
   }
 
-  /** A URL for a file's raw bytes, for `<img src>`, or `null` on transports that have none (REST needs a token header). */
+  /**
+   * A raw file URL or `null` on transports without one. For HEAD or a
+   * qualified ref, use `(await repo.snapshot(ref)).getRawFileUrl(path)`.
+   * This synchronous method requires an unexpired, opted-in ref cache
+   * to resolve those names.
+   */
   getRawFileUrl(
     namespace: string,
     repo: string,

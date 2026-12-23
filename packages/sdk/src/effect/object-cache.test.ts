@@ -17,9 +17,16 @@ const tick = () => Effect.runPromise(Effect.yieldNow);
 const putRefs = (objects: ObjectCache, ns: string, repo: string, refs: ArtifactRefs) => Effect.runPromise(objects.readRefs(ns, repo, Effect.succeed(refs)));
 
 describe('object cache', () => {
+  it('returns a ref list without keeping it by default', async () => {
+    const objects = makeObjectCache();
+    const refs = refsWith(1);
+    expect(await putRefs(objects, 'ns', 'r', refs)).toEqual(refs);
+    expect(objects.refs('ns', 'r')).toBeUndefined();
+  });
+
   it('drops a write from a read that began before a forget, or that already ended', async () => {
     for (const scope of [undefined, { namespace: 'ns' }, { namespace: 'ns', repo: 'r' }]) {
-      const objects = makeObjectCache();
+      const objects = makeObjectCache({ refCacheTtlMs: 30_000 });
       let ended: ObjectCacheWriter | undefined;
       await write(objects, (cache) => {
         objects.forget(scope);
@@ -37,7 +44,7 @@ describe('object cache', () => {
   });
 
   it('forgets one repo, or every repo of a namespace, of every kind', async () => {
-    const objects = makeObjectCache();
+    const objects = makeObjectCache({ refCacheTtlMs: 30_000 });
     const repos = [['a', 'r'], ['a', 'r2'], ['a', 'r-x'], ['b', 'r']] as const;
     await write(objects, (cache) => {
       for (const [ns, repo] of repos) {
@@ -62,7 +69,7 @@ describe('object cache', () => {
   });
 
   it('keeps within its limits: oldest out first, nothing too heavy, nothing at size 0, no list for an empty repo', async () => {
-    const objects = makeObjectCache({ blobCacheSize: 2, blobCacheBytes: 10, treeCacheSize: 0 });
+    const objects = makeObjectCache({ refCacheTtlMs: 30_000, blobCacheSize: 2, blobCacheBytes: 10, treeCacheSize: 0 });
     const blobs = () => ['a', 'b', 'c', 'd', 'huge'].filter((hash) => objects.get('blob', 'ns', 'r', hash));
     await write(objects, (cache) => {
       cache.put('blob', 'ns', 'r', 'a', new Uint8Array(1));
@@ -88,7 +95,7 @@ describe('object cache', () => {
   });
 
   it('shares one ref read per repo until a forgetRefs, and stops it once every caller has', async () => {
-    const objects = makeObjectCache();
+    const objects = makeObjectCache({ refCacheTtlMs: 30_000 });
     const requests: Array<(refs: ArtifactRefs) => void> = [];
     let stopped = 0;
     const request = Effect.callback<ArtifactRefs>((resume) => {

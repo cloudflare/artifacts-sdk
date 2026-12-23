@@ -1478,7 +1478,7 @@ describe('@cloudflare/artifacts', () => {
     }));
     const repo = tree.repo({ listRefs, readCommit: async (hash) => ({ ...tree.commitWire, hash, message: hash }) });
     const transport = createBindingTransport({ namespaces: { ns: tree.binding(repo) } });
-    const sdk = makeArtifactsEffectClient(transport);
+    const sdk = makeArtifactsEffectClient(transport, { refCacheTtlMs: 30_000 });
     const loaders = createArtifactsLoaders(createArtifactsClient({ transport }));
     const history = (ref: string) => loaders.commits({ namespace: 'ns', repo: 'app', ref, offset: 0 });
     await Effect.runPromise(Effect.gen(function* () {
@@ -1523,7 +1523,7 @@ describe('@cloudflare/artifacts', () => {
       },
       getRawUrl: (_ns, _repo, ref, path) => `/raw/${ref}/${path}`,
     };
-    const client = createArtifactsClient({ transport });
+    const client = createArtifactsClient({ transport, engine: { refCacheTtlMs: 30_000 } });
     const repo = client.repo('ns', 'app');
     expect((await repo.get()).default_branch).toBe('main');
 
@@ -2345,10 +2345,11 @@ describe('@cloudflare/artifacts', () => {
     await expect(repo.filePaths({ ref: 'HEAD', path: 'src' }, { maxTreeReads: 1 })).rejects.toMatchObject({ status: 413, message: expect.stringContaining('maxTreeReads') });
     expect((await repo.fileTree({ ref: 'HEAD', path: 'src' }, { maxDepth: 0, maxTreeReads: 2 })).length).toBeGreaterThan(0);
 
-    // Empty ref works for file + rawUrl without a caller-side refName helper (resolves to the advertised tip hash).
+    // Read a moving ref asynchronously and build raw URLs at an explicit commit.
     const readme = await repo.file({ ref: '', path: 'README.md' });
     expect(readme.file.contents).toContain('Agent Checkout App');
-    expect(repo.rawUrl({ ref: '', path: 'README.md' })).toBe(`/raw/${tip.hash}/README.md`);
+    expect(() => repo.rawUrl({ ref: '', path: 'README.md' })).toThrow('snapshot');
+    expect((await repo.snapshot()).getRawFileUrl('README.md')).toBe(`/raw/${tip.hash}/README.md`);
   });
 
   it('listFilePaths includes executable files, skips submodules (gitlinks), and fails with 413 when maxDepth cuts a folder', async () => {
