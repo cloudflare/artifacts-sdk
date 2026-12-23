@@ -9,10 +9,10 @@ const hash = (c: string) => c.repeat(40);
 const branches = (...names: Array<string>) => names.map((name, i) => ({ name, hash: hash(String(i + 1)) }));
 
 /** A resolver over a plain cache and a server whose ref list a test can change; counts ref reads. */
-function setup(server: ArtifactRefs | ArtifactsError, commits: Array<string> = []) {
+function setup(server: ArtifactRefs | ArtifactsError) {
   const state = { server, cached: undefined as RefsEntry | undefined, reads: 0 };
   const resolver = makeRefResolver({
-    cache: { refs: () => state.cached, commitHashes: () => commits },
+    cache: { refs: () => state.cached },
     listRefs: () =>
       Effect.suspend(() => {
         state.reads++;
@@ -69,35 +69,15 @@ describe('ref resolver', () => {
     expect(state.reads).toBe(2);
   });
 
-  it('expands short hashes from refs and cached commits, async and at once, and keeps a hex branch a name', async () => {
-    const refs = { defaultBranch: 'main', branches: branches('main', 'cafe'), tags: [] };
-    const { state, resolver } = setup(refs, [`abcdef${'0'.repeat(34)}`, `abcd12${'0'.repeat(34)}`]);
-    expect(() => resolver.resolveNow('ns', 'app', 'HEAD', 'getRawFileUrl')).toThrow('read refs() first');
-    state.cached = { refs, readAt: 0 };
-
-    for (const resolve of [(ref: string) => run(resolver.resolve('ns', 'app', ref, 'getFile', 'name')), async (ref: string) => resolver.resolveNow('ns', 'app', ref, 'getFile')]) {
-      expect(await resolve('1111111')).toBe(hash('1'));
-      expect(await resolve('abcdef0')).toBe(`abcdef${'0'.repeat(34)}`);
-      expect(await resolve('cafe')).toBe('cafe');
-      // A URL cannot wait for a request, so HEAD comes from a list of any age.
-      expect(await resolve('HEAD')).toBe(hash('1'));
-      await expect(resolve('abcd')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('matches 2 commits') });
-      await expect(resolve('deadbee')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('looks like a short commit hash') });
+  it('passes names through without consulting refs and requires full hashes for commit lookups', async () => {
+    const { state, resolver } = setup(createArtifactsError('ref listing unavailable', 503));
+    for (const ref of ['cafe', 'abcdef0', '1111111', 'deadbeef']) {
+      expect(await run(resolver.resolve('ns', 'app', ref, 'listCommits', 'log'))).toBe(ref);
+      expect(resolver.resolveNow('ns', 'app', ref, 'getRawFileUrl')).toBe(ref);
+      expect(await failure(resolver.resolve('ns', 'app', ref, 'getCommit', { hash: 'Use listCommits.' })))
+        .toMatchObject({ status: 400, message: expect.stringContaining('Use listCommits.') });
     }
-    // Two reads, both async: HEAD past its window, and `deadbee`. The sync path never reads.
-    expect(state.reads).toBe(2);
-
-    const instead = 'Call listCommits instead.';
-    expect(await run(resolver.resolve('ns', 'app', '1111111', 'getCommit', { hash: instead }))).toBe(hash('1'));
-    for (const value of ['main', 'cafe', 'deadbee']) {
-      expect(await failure(resolver.resolve('ns', 'app', value, 'getCommit', { hash: instead }))).toMatchObject({ status: 400, message: expect.stringContaining(instead) });
-    }
-    // A failed ref lookup surfaces its own error instead of the short-hash 400.
-    state.server = createArtifactsError('upstream', 500);
-    expect(await failure(resolver.resolve('ns', 'app', 'deadbee', 'getFile', 'name'))).toMatchObject({ status: 500 });
-    state.cached = undefined;
-    state.server = createArtifactsError('session expired', 401);
-    expect(await failure(resolver.resolve('ns', 'app', 'cafe', 'listCommits', 'log'))).toMatchObject({ status: 401 });
+    expect(state.reads).toBe(0);
   });
 
   it('HEAD follows the repo: no default branch yet, a repo made again, a default branch that moved', async () => {

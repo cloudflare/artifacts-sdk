@@ -167,3 +167,22 @@ it.each(['promise', 'effect', 'loader', 'store'] as const)('interrupts an in-fli
     store.dispose();
   }
 });
+
+it('lets the service resolve a hex branch name even when it prefixes a cached commit', async () => {
+  const commits = ['old', 'new'].map((message) => ({ message, files: { [path]: message } }));
+  const fixture = (name: string) => createMockArtifactsTransport({
+    includeDefaultData: false, latencyMs: 0,
+    repos: { acme: { app: { commits, branches: { [name]: { from: 1, commits: [] } } } } },
+  });
+  const seed = createArtifactsClient({ transport: fixture('seed') });
+  const ref = (await seed.listCommits('acme', 'app')).items[1]!.hash.slice(0, 7);
+  const client = createArtifactsClient({ transport: fixture(ref) });
+  const repo = client.repo('acme', 'app');
+  await repo.commits({ ref: 'main' });
+  expect((await repo.commits({ ref })).items[0]?.message).toBe('new');
+  expect((await repo.file({ ref, path })).file.contents).toBe('new');
+  expect((await (await repo.snapshot(ref)).getFile(path)).file.contents).toBe('new');
+  expect((await createArtifactsLoaders(client).file({ ...target, ref, path })).file.contents).toBe('new');
+  expect((await repo.commits({ ref: 'deadbeef' })).items).toEqual([]);
+  await expect(repo.commit(ref)).rejects.toMatchObject({ status: 400 });
+});

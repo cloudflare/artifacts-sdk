@@ -6,7 +6,7 @@ import type { ArtifactCommit, ArtifactRefs, ArtifactTreeEntry } from '../types.j
 
 /** What a cached commit weighs besides its message: hashes, names, dates. */
 const COMMIT_BASE_WEIGHT = 512;
-/** Repos whose last ref list a client keeps, to resolve `HEAD` and short hashes. */
+/** Repos whose last ref list a client keeps, to resolve `HEAD` and qualified refs. */
 const REFS_CACHE_SIZE = 500;
 /** Branches and tags across those lists: a few repos with thousands of refs each cannot fill memory. */
 const REFS_CACHE_MAX_REFS = 100_000;
@@ -83,8 +83,6 @@ export interface ObjectCache {
   readRefs(namespace: string, repo: string, request: Effect.Effect<ArtifactRefs, ArtifactsError>): Effect.Effect<ArtifactRefs, ArtifactsError>;
   /** Drops one repo's ref list (it moved: a push), and the read of it in flight. Objects stay: they never change under a hash. */
   forgetRefs(namespace: string, repo: string): void;
-  /** Full hashes of the cached commits of one repo. */
-  commitHashes(namespace: string, repo: string): Array<string>;
   /** Puts are dropped once `forget` runs after `use` starts, and once `use` ends. */
   within<A, E, R>(use: (cache: ObjectCacheWriter) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
   /** Drops everything, one namespace's repos, or one repo, and every write already on its way. */
@@ -206,10 +204,6 @@ export function makeObjectCache(options: ObjectCacheOptions = {}): ObjectCache {
       const key = repoKey(namespace, repo);
       refLists.deleteWhere((k) => k === key);
       forgetRefReads((k) => k === key);
-    },
-    commitHashes: (namespace, repo) => {
-      const prefix = objectPrefix(namespace, repo);
-      return objects.commit.keysWhere((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
     },
     within: (use) =>
       Effect.suspend(() => {

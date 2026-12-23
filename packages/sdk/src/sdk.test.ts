@@ -1497,7 +1497,7 @@ describe('@cloudflare/artifacts', () => {
     expect(repo.log).toHaveBeenLastCalledWith(expect.objectContaining({ ref: hex(199) }));
   });
 
-  it('every ref param is translated: qualified refs resolve to their commit hash, HEAD is the real default branch, short hashes expanded', async () => {
+  it('every ref param is translated: qualified refs resolve to their commit hash, HEAD is the real default branch, hex names stay literal', async () => {
     // An import whose stored default_branch (main) is not git HEAD (master); a branch named like a short hash; a tag sharing a branch name.
     const mock = createMockArtifactsTransport({
       latencyMs: 0,
@@ -1540,12 +1540,15 @@ describe('@cloudflare/artifacts', () => {
     expect((await repo.file({ ref: 'refs/tags/cafe', path: 'src/a.ts' })).file.contents).toBe('1');
     // Unqualified name shared by a tag and a branch follows git's tag-first precedence.
     expect((await repo.file({ ref: 'cafe', path: 'src/a.ts' })).file.contents).toBe('1');
-    // A short hash expands from commits this client has read; a hex-looking branch name still works.
+    // A commit prefix stays a literal name even after reading the commit.
     const [two, one] = (await repo.commits()).items;
     expect(new TextDecoder().decode((await repo.raw({ ref: 'HEAD', path: 'src/a.ts' })).bytes)).toBe('2');
     expect(repo.rawUrl({ ref: 'HEAD', path: 'a.png' })).toBe(`/raw/${two!.hash}/a.png`);
     expect(refReads).toBe(1); // the ref list read once is reused for HEAD and qualified refs
-    expect((await repo.commit(two!.hash.slice(0, 7))).hash).toBe(two!.hash);
+    const prefix = two!.hash.slice(0, 7);
+    expect(await subjects(prefix)).toEqual([]);
+    expect(repo.rawUrl({ ref: prefix, path: 'a.png' })).toBe(`/raw/${prefix}/a.png`);
+    await expect(repo.commit(prefix)).rejects.toMatchObject({ status: 400 });
     expect((await repo.compareBranches('HEAD', 'refs/heads/cafe')).mergeBase.hash).toBe(one!.hash);
   });
 
@@ -1572,7 +1575,7 @@ describe('@cloudflare/artifacts', () => {
     await expect(repo.lastChanges('nope', '')).rejects.toMatchObject({ status: 404, message: 'Ref "nope" not found' });
     await expect(repo.lastChanges('main', 'no/such/dir')).rejects.toMatchObject({ status: 404, message: expect.stringContaining('Folder "no/such/dir" not found') });
     await expect(repo.lastChanges('main', 'README.md')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('is a file') });
-    await expect(repo.lastChanges('0000000', '')).rejects.toMatchObject({ status: 400 });
+    await expect(repo.lastChanges('0000000', '')).rejects.toMatchObject({ status: 404 });
     await expect(repo.lastChanges('main', 'src', { maxTreeReads: 1 })).rejects.toMatchObject({ status: 413, message: expect.stringContaining('maxTreeReads') });
     await expect(repo.lastChanges('main', '', { maxCommits: 0 })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('maxCommits') });
     expect(Object.keys((await repo.lastChanges('HEAD', 'src')).entries).length).toBeGreaterThan(0);

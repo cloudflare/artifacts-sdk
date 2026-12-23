@@ -78,8 +78,8 @@ directly if an empty repository should return an empty page.
 Leave out `ref` (or pass `HEAD`) for the default branch. The SDK reads
 `refs/heads/…`, `refs/tags/…` and `HEAD` (for file reads) at the commit hash
 the repo's ref list advertises, so a same-named tag never stands in for a
-branch, and expands a short hash it knows, since Artifacts resolves none of
-these ([artifacts-api.md](../artifacts-api.md), Refs). The ref list it uses is
+branch. Unqualified names go to Artifacts unchanged, even if they match
+a cached commit prefix. Use a full hash for a commit. The ref list is
 at most 30 seconds old: after a push, call `forgetRefs(namespace, repo)` (the
 store's queries do when the repo is refreshed). A read that answers 404 at a
 tip from the list reads the list again, so a repo that got its first push or
