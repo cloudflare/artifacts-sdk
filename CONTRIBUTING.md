@@ -49,6 +49,40 @@ Add or update tests with your change. When you change the public API, update the
 `llms.txt` and the package contract (`packages/sdk/scripts/check-contract.mjs`) in the
 same pull request.
 
+## Keep SDK behavior aligned with Artifacts
+
+Start with the corresponding Artifacts operation. Check the
+[API notes](docs/artifacts-api.md) and compare a direct REST or Workers
+binding call with the SDK on the same repository and revision. Record
+which transport you checked. The [local simulator](docs/artifacts-api.md#simulator-vs-production)
+can accept inputs production rejects. Use the mock to reproduce verified
+behavior, and flag any gaps in the service for an upstream fix.
+
+- Keep the meaning of the input and result intact. A name such as
+  `deadbeef` may be a branch. Reading history first must never change
+  which commit it selects.
+- Preserve empty results, error codes and pagination. An unresolved
+  `log` returns an empty page. A missing repository or a denied read
+  must still surface the error. A snapshot needs a real commit.
+- Make behavior beyond the service explicit. Document when a snapshot
+  pins a commit, when a cache may serve stale data and how to refresh it.
+  Keep transport-specific work in its adapter. Share revision and error
+  handling across the clients, loaders and store.
+
+For a behavioral change, include a regression test that fails on the old
+SDK. Use the [revision tests](packages/sdk/src/revision-consistency.test.ts)
+for fast coverage across public entry points. Exercise cold and warm reads,
+a push between reads, and relevant empty, missing or denied cases. For a
+transport change, also add a direct comparison in the
+[consumer scenarios](scenarios/README.md#packed-consumer-checks). Compare
+observable results such as commit IDs, file contents and error codes.
+Keep test writes local and exclude credentials from fixtures.
+
+Run `pnpm check` and `pnpm scenarios` for the workspace, and
+`pnpm check:consumers` for the packed SDK when changing transport behavior.
+In the pull request, describe the observed service result, the previous SDK
+result, and any intentional differences or unverified production behavior.
+
 ## Changesets
 
 Until 0.1.0 is published, **do not add changesets**: `.changeset/initial-release.md`
