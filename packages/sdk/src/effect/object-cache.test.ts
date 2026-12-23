@@ -51,9 +51,8 @@ describe('object cache', () => {
     }
     const left = () =>
       repos.map(([ns, repo]) =>
-        [objects.commitHashes(ns, repo).length, objects.get('tree', ns, repo, 'h'), objects.get('blob', ns, repo, 'h'), objects.refs(ns, repo)].filter(Boolean).length
+        [objects.get('commit', ns, repo, `${ns}-${repo}`), objects.get('tree', ns, repo, 'h'), objects.get('blob', ns, repo, 'h'), objects.refs(ns, repo)].filter(Boolean).length
       );
-    expect(objects.commitHashes('a', 'r')).toEqual(['a-r']);
     objects.forget({ namespace: 'a', repo: 'r' });
     expect(left()).toEqual([0, 4, 4, 4]);
     objects.forget({ namespace: 'a' });

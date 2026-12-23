@@ -45,9 +45,9 @@ None of them sends CORS headers: REST answers `OPTIONS` with 405, git with
   `refs/heads/…`, `refs/tags/…` and `HEAD` (for file/raw reads) to their
   advertised tip hash (a short name could hit a same-named tag, or look like a
   hash), lowercases a full hash, sends `log` no ref for `HEAD`, passes a short
-  branch or tag name as it is, and expands a short hash of a commit or ref the
-  client has already read. A short hash it does not know is a 400 that asks
-  for the full one.
+  branch or tag name as it is, and never expands a commit prefix from
+  local history. A name like `deadbeef` can be a branch or tag. Use all 40
+  hex characters to select a commit.
 - **Don't use `default_branch` as a ref.** After an import it can name a
   branch other than the remote's `HEAD`. Use `refs().defaultBranch`, or
   resolve the head commit with `log?limit=1` (no ref) and use its hash.

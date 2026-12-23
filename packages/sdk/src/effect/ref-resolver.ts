@@ -6,11 +6,6 @@ import type { ObjectCache } from './object-cache.js';
 
 /** How long a client trusts the tips of a ref list it read; past this, a branch or `HEAD` read reads the list again. */
 const REFS_WINDOW_MS = 30_000;
-// Artifacts hashes are 40 hex characters; letters past `f` are allowed for test fixtures.
-const COMMIT_HASH_RE = /^[0-9a-z]{40}$/i;
-/** A git short hash: 4 to 39 hex characters. A branch can look like one too (`cafe`). */
-const SHORT_HASH_RE = /^[0-9a-f]{4,39}$/i;
-
 /**
  * What a caller needs back: a ref Artifacts resolves (`HEAD` becomes the
  * default branch's tip hash), the same but `undefined` for `HEAD` (`log`
@@ -20,7 +15,7 @@ const SHORT_HASH_RE = /^[0-9a-f]{4,39}$/i;
 export type RefWant = 'name' | 'log' | { readonly hash: string };
 
 export interface RefResolverDeps {
-  readonly cache: Pick<ObjectCache, 'refs' | 'commitHashes'>;
+  readonly cache: Pick<ObjectCache, 'refs'>;
   readonly listRefs: (namespace: string, repo: string) => Effect.Effect<ArtifactRefs, ArtifactsError>;
 }
 
@@ -30,10 +25,8 @@ export interface RefResolverDeps {
  * `refs/heads/…` answer an empty log or a 404 there, and a short hash nothing.
  * So `refs/heads/…`, `refs/tags/…` and `HEAD` become the commit hash their ref
  * list advertises (a short name could mean a same-named tag, or a hash), a
- * full hash is lowercased, a short hash is expanded from the refs and commits
- * this client has read (or a 400 says to pass the full one), and `log` gets
- * no ref for `HEAD` (git `HEAD`). A short name goes as it is: git reads a tag
- * first.
+ * full hash is lowercased, and log receives no ref for HEAD. Always send
+ * unqualified names as written, even when they look like commit prefixes.
  */
 export interface RefResolver {
   resolve(namespace: string, repo: string, ref: string | undefined, call: string, want: 'log'): Effect.Effect<string | undefined, ArtifactsError>;
@@ -62,11 +55,9 @@ type RefForm =
   | { kind: 'qualified'; ref: string }
   /** An unqualified name or full hash. */
   | { kind: 'exact'; ref: string }
-  /** A short hash, or a branch or tag whose name looks like one. */
-  | { kind: 'short'; value: string }
   | { kind: 'bad'; error: ArtifactsError };
 
-/** What a ref list and the cached commits say: a name, an error, or `ASK` when only a fresh ref list can tell. */
+/** What a ref list says: a name, an error, or `ASK` when only a fresh ref list can tell. */
 type Answer = { ref: string | undefined } | ArtifactsError | typeof ASK;
 const ASK = 'ask refs';
 
@@ -82,20 +73,8 @@ function hasRef(refs: ArtifactRefs, name: string): boolean {
   return refs.branches.some((entry) => entry.name === name) || refs.tags.some((entry) => entry.name === name);
 }
 
-function unknownShort(value: string, call: string): ArtifactsError {
-  return createArtifactsError(
-    `${call}: "${value}" looks like a short commit hash, and no branch, tag or commit this client has read matches it. Pass the full 40-character hash (from refs() or listCommits) or a branch or tag name.`,
-    400
-  );
-}
-
 function notAHash(value: string, call: string, instead: string): ArtifactsError {
   return createArtifactsError(`${call} takes a full 40-character commit hash, not "${value}". ${instead}`, 400);
-}
-
-/** What a short value is when even a fresh ref list does not know it. */
-function unknown(value: string, call: string, want: RefWant): ArtifactsError {
-  return typeof want === 'object' ? notAHash(value, call, want.hash) : unknownShort(value, call);
 }
 
 function settle(answer: Exclude<Answer, typeof ASK>): Effect.Effect<string | undefined, ArtifactsError> {
@@ -105,10 +84,10 @@ function settle(answer: Exclude<Answer, typeof ASK>): Effect.Effect<string | und
 function refForm(ref: string | undefined, call: string, want: RefWant): RefForm {
   if (typeof want === 'object') {
     const value = ref ?? '';
-    if (COMMIT_HASH_RE.test(value)) {
+    if (FULL_HASH_RE.test(value)) {
       return { kind: 'exact', ref: value.toLowerCase() };
     }
-    return SHORT_HASH_RE.test(value) ? { kind: 'short', value } : { kind: 'bad', error: notAHash(value, call, want.hash) };
+    return { kind: 'bad', error: notAHash(value, call, want.hash) };
   }
   if (ref === undefined || ref === '' || ref === 'HEAD') {
     return { kind: 'default' };
@@ -124,56 +103,18 @@ function refForm(ref: string | undefined, call: string, want: RefWant): RefForm 
   if (full) {
     return { kind: 'qualified', ref };
   }
-  return SHORT_HASH_RE.test(name) ? { kind: 'short', value: name } : { kind: 'exact', ref: name };
+  return { kind: 'exact', ref: name };
+}
+
+function decide(form: RefForm, want: RefWant, refs: ArtifactRefs | undefined): Answer {
+  if (form.kind === 'bad') {return form.error;}
+  const ref = form.kind === 'default' ? 'HEAD' : form.ref;
+  const plan = planRevision(ref, refs, want === 'log' ? 'log' : 'read');
+  if (plan.policy !== 'fresh') {return { ref: plan.hash };}
+  return plan.source === 'refs' ? ASK : { ref: plan.ref };
 }
 
 export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolver {
-  /** What a short hash (or a name that looks like one) stands for; a 400 when it is ambiguous. */
-  const matchShort = (namespace: string, repo: string, value: string, refs: ArtifactRefs | undefined): string | ArtifactsError | null => {
-    if (refs && [...refs.branches, ...refs.tags].some((ref) => ref.name === value)) {
-      return value;
-    }
-    const prefix = value.toLowerCase();
-    const hashes = new Set([...(refs ? [...refs.branches, ...refs.tags].map((ref) => ref.hash) : []), ...cache.commitHashes(namespace, repo)]);
-    const found = [...hashes].filter((hash) => hash.startsWith(prefix));
-    if (found.length > 1) {
-      return createArtifactsError(`"${value}" matches ${found.length} commits; pass more of the hash, or all 40 characters`, 400);
-    }
-    return found[0] ?? null;
-  };
-
-  /** The one switch: the answer from a ref list (and an in-window one for moving refs) plus the cached commits. */
-  const decide = (
-    namespace: string,
-    repo: string,
-    form: RefForm,
-    call: string,
-    want: RefWant,
-    refs: ArtifactRefs | undefined,
-    freshRefs: ArtifactRefs | undefined
-  ): Answer => {
-    switch (form.kind) {
-      case 'bad':
-        return form.error;
-      case 'default':
-      case 'qualified':
-      case 'exact': {
-        const ref = form.kind === 'default' ? 'HEAD' : form.ref;
-        const plan = planRevision(ref, freshRefs, want === 'log' ? 'log' : 'read');
-        if (plan.policy !== 'fresh') {return { ref: plan.hash };}
-        return plan.source === 'refs' ? ASK : { ref: plan.ref };
-      }
-      case 'short': {
-        const match = matchShort(namespace, repo, form.value, refs);
-        if (match === null || match instanceof ArtifactsError) {
-          return match ?? ASK;
-        }
-        // A short value that is a branch name is no commit hash.
-        return typeof want === 'object' && !COMMIT_HASH_RE.test(match) ? notAHash(form.value, call, want.hash) : { ref: match };
-      }
-    }
-  };
-
   const refsInWindow = (namespace: string, repo: string, now: number): ArtifactRefs | undefined => {
     const entry = cache.refs(namespace, repo);
     return entry && now >= entry.readAt && now - entry.readAt < REFS_WINDOW_MS ? entry.refs : undefined;
@@ -184,18 +125,15 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
   function resolve(namespace: string, repo: string, ref: string | undefined, call: string, want: RefWant): Effect.Effect<string | undefined, ArtifactsError> {
     return Effect.flatMap(Clock.currentTimeMillis, (now) => {
       const form = refForm(ref, call, want);
-      const known = decide(namespace, repo, form, call, want, cache.refs(namespace, repo)?.refs, refsInWindow(namespace, repo, now));
+      const known = decide(form, want, refsInWindow(namespace, repo, now));
       if (known !== ASK) {
         return settle(known);
       }
       return listRefs(namespace, repo).pipe(
         Effect.flatMap((refs) => {
-          const fresh = decide(namespace, repo, form, call, want, refs, refs);
+          const fresh = decide(form, want, refs);
           if (fresh !== ASK) {
             return settle(fresh);
-          }
-          if (form.kind === 'short') {
-            return Effect.fail(unknown(form.value, call, want));
           }
           return Effect.fail(form.kind === 'qualified' ? refNotFound(form.ref) : noDefaultBranch(repo));
         })
@@ -209,11 +147,8 @@ export function makeRefResolver({ cache, listRefs }: RefResolverDeps): RefResolv
       const want = 'name';
       const form = refForm(ref, call, want);
       const refs = cache.refs(namespace, repo)?.refs;
-      const known = decide(namespace, repo, form, call, want, refs, refs);
+      const known = decide(form, want, refs);
       if (known === ASK) {
-        if (form.kind === 'short') {
-          throw unknownShort(form.value, call);
-        }
         if (form.kind === 'qualified') {
           throw createArtifactsError(`${call} cannot resolve "${form.ref}" without a request: read refs() first (useRefs), or pass a commit hash`, 400);
         }

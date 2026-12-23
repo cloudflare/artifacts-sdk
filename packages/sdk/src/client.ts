@@ -383,7 +383,7 @@ export class ArtifactsClient {
     return run(this.effect.listCommits(namespace, repo, params), options, 'listCommits');
   }
 
-  /** One commit by hash: the full 40 characters, or a short hash of a commit this client has read. A branch fails with 400. Cached, since a hash never changes. */
+  /** One commit by hash: supply all 40 hex characters. A branch fails with 400. Cached, since a hash never changes. */
   getCommit(
     namespace: string,
     repo: string,

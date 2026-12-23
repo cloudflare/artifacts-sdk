@@ -364,8 +364,8 @@ export interface ListCommitsParams {
    * repo's real default branch (git `HEAD`). A short name is read as git
    * does, a tag first. Qualified `refs/heads/…` and `refs/tags/…` (and `HEAD`
    * on file reads) are read at the tip hash the repo's ref list advertises,
-   * and a short hash expands from commits this client has read (else 400),
-   * since Artifacts resolves none of these. Branch and `HEAD` reads use the
+   * and unqualified names pass through unchanged. Use a full 40-character
+   * commit hash to select a specific commit. Branch and HEAD reads use the
    * tip from the last refs read, at most 30 s old; refresh the repo after a
    * push (`client.forgetRefs`, or invalidate `artifactsTags.repo`). An unknown
    * branch returns no commits rather than an error, as the API does.

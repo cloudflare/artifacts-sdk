@@ -56,11 +56,6 @@ export class LruCache<K, V> {
     }
   }
 
-  /** Keys that match, oldest first, without changing which entries are recent. */
-  keysWhere(match: (key: K) => boolean): Array<K> {
-    return [...this.map.keys()].filter(match);
-  }
-
   clear(): void {
     this.map.clear();
     this.totalWeight = 0;
