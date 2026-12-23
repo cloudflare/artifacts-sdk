@@ -62,7 +62,7 @@ export function App({ user }: { user: { id: string } }) {
   messages and retry without a cursor. All namespaces failing rejects the
   call. Update copied Kumo blocks to render the retry notice.
 - **File list in one request**: `paths` asks the Worker for the whole list
-  in one request, after the ref lookup every loader makes. `handleArtifacts`
+  in one request, after the path loader resolves the ref. `handleArtifacts`
   lists the tree next to the binding, 1,000 entries a read, and keeps each
   tree's list, so the next viewer of that tree gets it at once. Past 64 folder
   levels, 5,000 reads or 200,000 entries it answers 413, never part of a list.
@@ -85,7 +85,9 @@ Each loader takes one object with `namespace` and `repo`, and
 - `repo`, `refs`: one repo, and its branches, tags and real default branch
 - `tree`, `file`, `paths`: one folder, one file, every file path at a ref
 - `commits`, `commit`: a page of history, and one commit with the paths it
-  changed (no file contents)
+  changed (no file contents). Like the binding's `log`, `commits` returns an
+  empty page for an unknown ref or an offset past the end. Missing repos
+  and permission errors still reject.
 - `commitDiff`: one commit against its first parent, with each file's old
   and new text, a unified `patch`, and `additions` / `deletions`
 - `compare`: `base` against `head`. By default (`mode: 'branch'`) from the

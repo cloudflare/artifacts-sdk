@@ -488,7 +488,7 @@ export interface ArtifactsEffectClient {
   /**
    * One page of history, newest first along first parents. `hasMore` comes
    * from asking for one extra commit, since `log` has no "has more" flag.
-   * There is no cursor: page with `offset`.
+   * Page with `offset`. An unresolved ref returns an empty page, as in `log`.
    */
   readonly listCommits: (
     namespace: string,
@@ -1139,29 +1139,33 @@ export function makeArtifactsEffectClient(
       }
       // `log` caps limit at 1000, so at the cap a full page is the best "has more" guess.
       const ask = Math.min(limit + 1, LOG_MAX_LIMIT);
-      return refResolver.resolve(namespace, repo, params.ref, 'listCommits', 'log').pipe(
-        Effect.flatMap((ref) =>
-          objects.within((cache) =>
-            requestEffect<Array<ArtifactCommitWire>>({
-              method: 'GET',
-              path: artifactsPath(['namespaces', namespace, 'repos', repo, 'log']),
-              query: { ref, limit: ask, offset: params.offset },
-            }).pipe(
-              Effect.flatMap((res) => Effect.try({ try: () => decodeLog(res.data), catch: toArtifactsError })),
-              Effect.tap((commits) =>
-                Effect.sync(() => {
-                  for (const commit of commits) {
-                    cache.put('commit', namespace, repo, commit.hash, commit);
-                  }
-                })
-              ),
-              Effect.map((commits) => ({
-                items: commits.slice(0, limit),
-                hasMore: commits.length > limit || (ask === limit && commits.length === limit),
-              }))
-            )
+      const readPage = (ref: string | undefined) =>
+        objects.within((cache) =>
+          requestEffect<Array<ArtifactCommitWire>>({
+            method: 'GET',
+            path: artifactsPath(['namespaces', namespace, 'repos', repo, 'log']),
+            query: { ref, limit: ask, offset: params.offset },
+          }).pipe(
+            Effect.flatMap((res) => Effect.try({ try: () => decodeLog(res.data), catch: toArtifactsError })),
+            Effect.tap((commits) =>
+              Effect.sync(() => {
+                for (const commit of commits) {
+                  cache.put('commit', namespace, repo, commit.hash, commit);
+                }
+              })
+            ),
+            Effect.map((commits) => ({
+              items: commits.slice(0, limit),
+              hasMore: commits.length > limit || (ask === limit && commits.length === limit),
+            }))
           )
-        )
+        );
+
+      return refResolver.resolve(namespace, repo, params.ref, 'listCommits', 'log').pipe(
+        // A missing qualified name has no history. Keep undefined for HEAD
+        // and let failures from the log request itself pass through.
+        Effect.catchIf((error) => error instanceof ArtifactsRefNotFoundError, () => Effect.succeed(null)),
+        Effect.flatMap((ref) => ref === null ? Effect.succeed<PaginatedResult<ArtifactCommit>>({ items: [], hasMore: false }) : readPage(ref))
       );
     });
 
