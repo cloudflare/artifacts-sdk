@@ -51,6 +51,7 @@ export interface ObjectCacheWriter {
 }
 
 export interface ObjectCacheOptions {
+  refCacheTtlMs?: number;
   commitCacheSize?: number;
   commitCacheBytes?: number;
   treeCacheSize?: number;
@@ -61,8 +62,8 @@ export interface ObjectCacheOptions {
 
 /**
  * The engine's commits, trees, blobs and ref lists, per repo. Objects never
- * change under a hash; ref lists move, so callers trust them only for what
- * cannot go wrong, and for a short window by `readAt`.
+ * change under a hash. Ref lists move, so the client only keeps them when
+ * the caller explicitly enables a reuse window.
  *
  * A read may be answered after the cache was told to forget (a user switch,
  * a deleted repo or namespace). Writes go only through `within`, which drops
@@ -73,7 +74,7 @@ export interface ObjectCache {
   get<K extends ObjectKind>(kind: K, namespace: string, repo: string, hash: string): ObjectOf[K] | undefined;
   refs(namespace: string, repo: string): RefsEntry | undefined;
   /**
-   * Reads one repo's ref list with `request` and keeps it; a list with no
+   * Reads one repo's ref list with `request` and optionally keeps it; a list with no
    * default branch (an empty repo) keeps nothing, as the first push gives it
    * one. Outside Workers, callers share an in-flight read and the
    * request stops once every caller has. A `forget` or `forgetRefs` of the
@@ -132,6 +133,7 @@ export function makeObjectCache(options: ObjectCacheOptions = {}): ObjectCache {
   // promises stay private even when a client is held at module scope.
   const refReads = new Map<string, RefRead | symbol>();
   function remember(key: string, owner: RefRead | symbol, refs: ArtifactRefs) {
+    if (!options.refCacheTtlMs) {return Effect.void;}
     return Effect.map(Clock.currentTimeMillis, (readAt) => {
       if (refReads.get(key) !== owner) {return;}
       if (refs.defaultBranch === null) {

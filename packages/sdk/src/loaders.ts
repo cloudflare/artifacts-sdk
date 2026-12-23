@@ -278,7 +278,7 @@ export function createArtifactsLoaders(client: Pick<ArtifactsClient,
   /**
    * The ref as a commit hash, read fresh: a hash is checked, a short name read
    * with a one-commit `log`, and `refs/heads/…` or `refs/tags/…` from the ref
-   * list (the client would reuse a list up to 30 s old). When `log` finds
+   * list even when ref caching is enabled. When `log` finds
    * nothing, the refs tell an empty repo (`null`) from a missing ref.
    */
   const resolveCommit = async (namespace: string, repo: string, ref: string, opts: CallOptions): Promise<string | null> => {

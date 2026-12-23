@@ -23,10 +23,11 @@ function server(...versions: Array<string>) {
   return createArtifactsHandler({ transport, authorize: allowAll });
 }
 
-function setup() {
+function setup(refCacheTtlMs?: number) {
   let handler = server('one', 'two');
   const client = createArtifactsClient({
     baseUrl: 'https://viewer.example',
+    ...(refCacheTtlMs !== undefined && { engine: { refCacheTtlMs } }),
     fetch: async (input, init) => handler(new Request(input, init)),
   });
   return {
@@ -80,8 +81,9 @@ it('keeps page two, paths, raw bytes and citations on the original commit across
     expect(pinned.url).toBe(url);
     expect(pinned.file.contents).toBe('two');
 
-    // A normal read still trusts the recent list. Opening a snapshot bypasses it.
-    expect(await repo.fileText({ ref: branch, path })).toBe('two');
+    // Re-reading a moving ref follows the push. Already opened snapshots stay pinned.
+    expect(await repo.fileText({ ref: branch, path })).toBe('three');
+    expect(await repo.fileText({ ref: 'HEAD', path })).toBe('three');
     const latest = await Effect.runPromise(open);
     expect(latest.hash).not.toBe(before.hash);
     expect((await Effect.runPromise(latest.getFile(path))).file.contents).toBe('three');
@@ -185,4 +187,25 @@ it('lets the service resolve a hex branch name even when it prefixes a cached co
   expect((await createArtifactsLoaders(client).file({ ...target, ref, path })).file.contents).toBe('new');
   expect((await repo.commits({ ref: 'deadbeef' })).items).toEqual([]);
   await expect(repo.commit(ref)).rejects.toMatchObject({ status: 400 });
+});
+
+it('reads the latest branch tip by default and never builds URLs from a stale list', async () => {
+  const { repo, push } = setup();
+  await repo.refs();
+  push();
+  expect((await repo.commits({ ref: branch })).items[0]?.message).toBe('three');
+  expect(() => repo.rawUrl({ ref: branch, path })).toThrow(/snapshot/);
+  const view = await repo.snapshot(branch);
+  expect(view.getRawFileUrl(path)).toContain(view.hash);
+});
+
+it('reuses branch tips only by opt-in, while a new snapshot always reads fresh', async () => {
+  const { repo, push } = setup(30_000);
+  const original = await repo.snapshot(branch);
+  push();
+  expect(await repo.fileText({ ref: branch, path })).toBe('two');
+  expect(repo.rawUrl({ ref: branch, path })).toContain(original.hash);
+  const latest = await repo.snapshot(branch);
+  expect(latest.hash).not.toBe(original.hash);
+  expect(await repo.fileText({ ref: branch, path })).toBe('three');
 });

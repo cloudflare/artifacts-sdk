@@ -112,6 +112,8 @@ export interface ArtifactsEngineOptions {
    * 0–300 ms, then 0–600 ms, so parallel reads don't retry in lockstep.
    */
   maxRetries?: number;
+  /** Reuse tips of HEAD and qualified refs for this many milliseconds. Default 0 (read fresh). */
+  refCacheTtlMs?: number;
   /** Max cached immutable commits. Defaults to 500. */
   commitCacheSize?: number;
   /** Max cached immutable trees. Defaults to 1000. */
@@ -637,6 +639,7 @@ const READ_FILE_KEYS = ['ref', 'path', 'maxBytes'];
 const ENGINE_NUMBER_MINIMUMS = [
   ['concurrency', 1],
   ['maxRetries', 0],
+  ['refCacheTtlMs', 0],
   ['commitCacheSize', 0],
   ['treeCacheSize', 0],
   ['treeCacheEntries', 0],
@@ -1125,7 +1128,7 @@ export function makeArtifactsEffectClient(
       }).pipe(Effect.map((res) => res.data))
     );
 
-  const refResolver = makeRefResolver({ cache: objects, listRefs });
+  const refResolver = makeRefResolver({ cache: objects, listRefs, refCacheTtlMs: options.refCacheTtlMs });
 
   const listCommits: ArtifactsEffectClient['listCommits'] = (namespace, repo, params = {}) =>
     withKnownOptions('listCommits', params, LIST_COMMITS_KEYS, () => {

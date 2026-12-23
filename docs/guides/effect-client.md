@@ -79,11 +79,13 @@ Leave out `ref` (or pass `HEAD`) for the default branch. The SDK reads
 `refs/heads/…`, `refs/tags/…` and `HEAD` (for file reads) at the commit hash
 the repo's ref list advertises, so a same-named tag never stands in for a
 branch. Unqualified names go to Artifacts unchanged, even if they match
-a cached commit prefix. Use a full hash for a commit. The ref list is
-at most 30 seconds old: after a push, call `forgetRefs(namespace, repo)` (the
-store's queries do when the repo is refreshed). A read that answers 404 at a
-tip from the list reads the list again, so a repo that got its first push or
-was made again with another default branch is read right.
+a cached commit prefix. Use a full hash for a commit.
+
+Mutable refs resolve fresh by default. To reuse advertised tips for up to
+30 seconds, pass `{ refCacheTtlMs: 30_000 }` as the second argument to
+`makeArtifactsEffectClient` or set `engine: { refCacheTtlMs: 30_000 }` on
+`createArtifactsClient`. Call `forgetRefs(namespace, repo)` after a push
+when caching is enabled. Opening a snapshot always resolves the ref fresh.
 
 ## 4. Handle errors
 

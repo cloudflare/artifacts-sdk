@@ -53,7 +53,7 @@ interface Env {
   ARTIFACTS: ArtifactsWorkerBinding;
 }
 
-// One client per binding, outside fetch(), so its commit, tree, blob and ref caches survive requests.
+// One client per binding, outside fetch(), so its commit, tree and blob caches survive requests.
 const clients = new WeakMap<ArtifactsWorkerBinding, ArtifactsClient>();
 function clientFor(env: Env): ArtifactsClient {
   let client = clients.get(env.ARTIFACTS);

@@ -365,9 +365,9 @@ export interface ListCommitsParams {
    * does, a tag first. Qualified `refs/heads/…` and `refs/tags/…` (and `HEAD`
    * on file reads) are read at the tip hash the repo's ref list advertises,
    * and unqualified names pass through unchanged. Use a full 40-character
-   * commit hash to select a specific commit. Branch and HEAD reads use the
-   * tip from the last refs read, at most 30 s old; refresh the repo after a
-   * push (`client.forgetRefs`, or invalidate `artifactsTags.repo`). An unknown
+   * commit hash to select a specific commit. Mutable refs are fresh by
+   * default. If you enable `engine.refCacheTtlMs`, clear cached tips after
+   * a push with `client.forgetRefs` or invalidate `artifactsTags.repo`. An unknown
    * branch returns no commits rather than an error, as the API does.
    */
   ref?: string;

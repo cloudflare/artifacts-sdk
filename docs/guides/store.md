@@ -210,8 +210,8 @@ other callers.
 Every definition has `key`, `fetch(signal)`, `invalidatedBy` (tags),
 `sharesAccess` (tags) and `sessionScoped: true`. Reads that resolve a branch
 or `HEAD` also have `onRefresh`: call it before you invalidate or refetch
-them, so they read the repo's ref list again instead of the one from up to
-30 s ago. Every mutation has `resource`, `run(variables)` and
+them to clear any ref cache enabled with `engine.refCacheTtlMs`. The default
+client reads mutable refs fresh. Every mutation has `resource`, `run(variables)` and
 `invalidates(variables)`. On a 401, 403 or 404, remove the cached reads that
 share one of the failing read's `sharesAccess` tags. With TanStack Query, this helper makes the session
 a required part of every key:
@@ -250,7 +250,7 @@ function onUserChange(user: { id: string } | null) {
   client.setSession(user?.id ?? null);
 }
 
-/** After a push: TanStack can't reach the client's 30 s cache of branch tips, so forget it first or `HEAD` reads stay on the old commit. */
+/** After a push, clear any opt-in ref cache before invalidating TanStack queries. */
 function onPush(namespace: string, repo: string) {
   client.forgetRefs(namespace, repo);
   const tag = artifactsTags.repo(namespace, repo);
