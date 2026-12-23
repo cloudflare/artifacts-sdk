@@ -6,13 +6,18 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import assert from "node:assert/strict";
 import path from "node:path";
+// The workspace version of Miniflare supports hash-only tree reads. The
+// packed consumer suite also exercises the newer recursive tree overload.
+const revisionsOnly = process.argv.includes("--revisions-only");
 const workerSource = String.raw`
 import { Effect } from "effect";
+import { revisions } from "./revisions.worker.mjs";
 import { createBindingTransport } from "@cloudflare/artifacts/server";
 import { makeArtifactsEffectClient } from "@cloudflare/artifacts/effect";
 export default {
   async fetch(request, env) {
     const pathname = new URL(request.url).pathname;
+    if (pathname === "/revisions") return revisions(new URL(request.url), env.REPOS);
     const calls = [];
     const proxy = {
       async get(name) {
@@ -63,7 +68,7 @@ export default {
 `;
 const contents = (
   await build({
-    stdin: { contents: workerSource, resolveDir: process.cwd(), sourcefile: "mf-worker.js" },
+    stdin: { contents: workerSource, resolveDir: import.meta.dirname, sourcefile: "mf-worker.js" },
     format: "esm",
     bundle: true,
     platform: "browser",
@@ -81,7 +86,7 @@ const mf = new Miniflare({
     {
       config: {
         name: "probe",
-        compatibilityDate: "2026-12-16",
+        compatibilityDate: revisionsOnly ? "2026-12-08" : "2026-12-16",
         manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents } } },
         env: { REPOS: { type: "artifacts", namespace: "my-repos" } },
       },
@@ -119,7 +124,8 @@ try {
   await git("add", "src");
   await git("commit", "-m", "initial");
   await git("push", remote, "HEAD:main");
-  for (const via of ["native", "alias", "native-capped", "alias-capped"]) {
+  const treeCases = revisionsOnly ? [] : ["native", "alias", "native-capped", "alias-capped"];
+  for (const via of treeCases) {
     const response = await mf.dispatchFetch("http://localhost/" + via);
     assert.equal(response.status, 200);
     const data = await response.json();
@@ -136,6 +142,46 @@ try {
     if (via.startsWith("alias")) assert.equal(counts("alias->readTree(opts)"), 1);
     console.log({ via, paths, calls });
   }
+
+  const readRevisions = async (query = "") => {
+    const response = await mf.dispatchFetch("http://localhost/revisions" + query);
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    return JSON.parse(body);
+  };
+  const before = await readRevisions();
+  const first = (await git("rev-parse", "HEAD")).stdout.trim();
+  assert.equal(before.direct.hash, first);
+  assert.equal(before.direct.text, "Hello");
+  assert.deepEqual(before.live, before.direct);
+  assert.deepEqual(before.pinned, before.direct);
+
+  // Give the new tip a branch name that looks like the old commit.
+  const prefix = first.slice(0, 7);
+  await fs.writeFile(path.join(cwd, "src", "app.ts"), "After push");
+  await git("add", "src");
+  await git("commit", "-m", "second");
+  await git("branch", prefix);
+  await git("push", remote, "HEAD:refs/heads/main", "refs/heads/" + prefix + ":refs/heads/" + prefix);
+
+  const after = await readRevisions("?prefix=" + prefix);
+  const second = (await git("rev-parse", "HEAD")).stdout.trim();
+  assert.deepEqual(after.direct, { hash: second, text: "After push" });
+  assert.deepEqual(after.live, after.direct);
+  assert.deepEqual(after.pinned, before.direct);
+  assert.deepEqual(after.named.direct, after.direct);
+  for (const key of ["cold", "warm", "effect", "loader", "snapshot"]) {
+    assert.deepEqual(after.named[key], after.named.direct, key);
+  }
+  for (const { ref, direct, sdk, loader } of after.empty) {
+    assert.deepEqual(direct, [], ref);
+    assert.deepEqual(sdk, { items: direct, hasMore: false }, ref);
+    assert.deepEqual(loader, sdk, ref);
+  }
+  assert.equal(after.errors.direct, 10200);
+  assert.equal(after.errors.sdk, after.errors.direct);
+  assert.equal(after.errors.loader, after.errors.direct);
+  console.log("Binding parity passed for moving refs, pinned snapshots, hexadecimal branch names and empty logs");
 } finally {
   await mf.dispose();
   await fs.rm(root, { recursive: true, force: true });
