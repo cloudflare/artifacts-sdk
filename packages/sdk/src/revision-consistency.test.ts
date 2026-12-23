@@ -113,6 +113,24 @@ it('allows empty history without inventing a commit to pin', async () => {
   }
 });
 
+it('returns an empty log for unresolved names but still requires a tip to open a snapshot', async () => {
+  const { client, repo, loaders, queries } = setup();
+  const store = createArtifactsStore();
+  const empty = { items: [], hasMore: false };
+  try {
+    for (const ref of ['refs/heads/gone', 'refs/tags/gone', 'gone', 'deadbeef', 'f'.repeat(40)]) {
+      expect(await repo.commits({ ref })).toEqual(empty);
+      expect(await Effect.runPromise(client.effect.listCommits('acme', 'app', { ref }))).toEqual(empty);
+      expect(await loaders.commits({ ...target, ref, offset: 0 })).toEqual(empty);
+      expect(await store.fetch(queries.commits('acme', 'app', { ref }))).toMatchObject(empty);
+      await expect(repo.snapshot(ref)).rejects.toMatchObject({ name: 'ArtifactsRefNotFoundError' });
+    }
+    await expect(client.repo('acme', 'gone').commits({ ref: branch })).rejects.toMatchObject({ status: 404 });
+  } finally {
+    store.dispose();
+  }
+});
+
 it('keeps missing refs distinct from missing files across all four interfaces', async () => {
   const { client, repo, loaders, queries } = setup();
   const store = createArtifactsStore();

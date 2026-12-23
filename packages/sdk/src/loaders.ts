@@ -2,7 +2,7 @@ import type { ArtifactsClient } from './client.js';
 import { ArtifactsError, ArtifactsIsDirectoryError, ArtifactsNotFoundError, ArtifactsRefNotFoundError, createArtifactsError, overMaxBytes } from './errors.js';
 import { DEFAULT_DIFF_MAX_CHANGED_PATHS, DIFF_LIST_FOUND_PAST_WALK_CAPS } from './options.js';
 import type { InternalDiffOptions } from './options.js';
-import { FULL_HASH_RE, checkedTip, planRevision } from './revision.js';
+import { checkedTip, planRevision } from './revision.js';
 import { DEFAULT_NAMESPACE } from './routes.js';
 import type {
   ArtifactCommit,
@@ -175,8 +175,8 @@ export interface ArtifactsLoaders {
   paths: ArtifactsLoader<ReadonlyArray<string>, ArtifactsRefArgs>;
   /**
    * One page of history, newest first. Page with `offset`, and the first
-   * page's head hash as `ref`. A ref the repo does not have rejects with
-   * `ArtifactsRefNotFoundError` at any `offset`.
+   * page's head hash as `ref`. An unknown ref or an offset past the end
+   * returns an empty page, just like the Artifacts log.
    */
   commits: ArtifactsLoader<PaginatedResult<ArtifactCommit>, ArtifactsRefArgs & ArtifactsPageArgs>;
   /** A commit and the paths it changed, without file contents. */
@@ -377,28 +377,14 @@ export function createArtifactsLoaders(client: Pick<ArtifactsClient,
     commits: async ({ namespace, repo, ref, offset }, opts) => {
       const ns = namespaceOf(namespace);
       const plan = planRevision(ref);
-      const at = plan.policy === 'pinned' ? plan.hash
-        : plan.source === 'refs' ? await tipFromRefs(ns, repo, plan.ref, opts) : plan.ref ?? '';
-      if (at === null) {
-        return { items: [], hasMore: false };
+      if (plan.policy === 'fresh' && plan.source === 'refs') {
+        // Loaders always use the latest advertised tip, even with an opt-in TTL.
+        const refs = await client.listRefs(ns, repo, call(opts));
+        const tip = checkedTip(refs, repo, plan.ref);
+        if (typeof tip !== 'string') {return { items: [], hasMore: false };}
+        return client.listCommits(ns, repo, { ref: tip, offset }, call(opts));
       }
-      let page: PaginatedResult<ArtifactCommit> | undefined;
-      let notFound: ArtifactsError | undefined;
-      try {
-        page = await client.listCommits(ns, repo, at ? { ref: at, offset } : { offset }, call(opts));
-      } catch (error: unknown) {
-        if (!(error instanceof ArtifactsNotFoundError) || error instanceof ArtifactsRefNotFoundError) {
-          throw error;
-        }
-        notFound = error;
-      }
-      // Past the end of a hash's history is just an empty page.
-      if (page && (page.items.length > 0 || (offset > 0 && FULL_HASH_RE.test(at)))) {
-        return page;
-      }
-      // Any other empty page is an empty repo, past the end of a ref's history, or a ref the repo does not have (which rejects).
-      await tipFromRefs(ns, repo, at, opts, notFound);
-      return page ?? { items: [], hasMore: false };
+      return client.listCommits(ns, repo, { ref, offset }, call(opts));
     },
 
     commit: async ({ namespace, repo, hash }, opts) => {

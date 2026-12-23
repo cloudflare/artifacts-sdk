@@ -83,8 +83,6 @@ describe('createArtifactsLoaders', () => {
     const site = { namespace: 'acme', repo: 'site' };
     for (const read of [
       loaders.tree({ ...site, ref: 'nope', path: '' }),
-      loaders.commits({ ...site, ref: 'nope', offset: 0 }),
-      loaders.commits({ ...site, ref: 'nope', offset: 10 }),
       loaders.file({ ...site, ref: 'f'.repeat(40), path: 'README.md' }),
     ]) {
       const failure: unknown = await read.catch((error: unknown) => error);
@@ -102,6 +100,19 @@ describe('createArtifactsLoaders', () => {
     const missing: unknown = await loaders.file({ ...site, ref: '', path: 'docs/nope.md' }).catch((error: unknown) => error);
     expect(missing).toBeInstanceOf(ArtifactsNotFoundError);
     expect(missing).not.toBeInstanceOf(ArtifactsIsDirectoryError);
+  });
+
+  it('returns empty log pages without probing refs and propagates repository errors', async () => {
+    const { loaders, paths } = setup('acme', 'beta');
+    const target = { namespace: 'acme', repo: 'site' };
+    for (const [ref, offset] of [['nope', 0], ['deadbeef', 10], ['main', 10], ['f'.repeat(40), 0]] as const) {
+      await expect(loaders.commits({ ...target, ref, offset })).resolves.toEqual({ items: [], hasMore: false });
+    }
+    expect(paths.map((path) => path.split('/').pop())).toEqual(['log', 'log', 'log', 'log']);
+    for (const ref of ['nope', 'refs/tags/nope']) {
+      await expect(loaders.commits({ ...target, repo: 'gone', ref, offset: 0 })).rejects.toMatchObject({ status: 404 });
+      await expect(loaders.commits({ ...target, namespace: 'beta', ref, offset: 0 })).rejects.toMatchObject({ status: 403 });
+    }
   });
 
   it('never substitutes a same-named tag when a pinned commit is missing', async () => {

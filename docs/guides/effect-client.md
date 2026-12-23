@@ -87,6 +87,11 @@ Mutable refs resolve fresh by default. To reuse advertised tips for up to
 `createArtifactsClient`. Call `forgetRefs(namespace, repo)` after a push
 when caching is enabled. Opening a snapshot always resolves the ref fresh.
 
+Like the binding's `log`, `listCommits` returns an empty page for an
+unresolved ref or an offset past the end. Opening a snapshot requires
+a commit, so an unknown ref in a populated repo still raises
+`ArtifactsRefNotFoundError`. Repository and permission errors propagate.
+
 ## 4. Handle errors
 
 Every failure is an `ArtifactsError`, tagged by kind: `ArtifactsNotFoundError`,
