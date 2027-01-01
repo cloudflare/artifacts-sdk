@@ -1,8 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { defineConfig } from 'vite';
-import type { Plugin } from 'vite';
+import { defineConfig } from 'vite-plus';
+import type { Plugin } from 'vite-plus';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { SCENARIO_API_BASE, createScenarioHandler } from './server/scenarioServer';
@@ -72,5 +72,6 @@ const input = Object.fromEntries(
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), artifactsBackend()],
-  build: { rollupOptions: { input } },
+  build: { rolldownOptions: { input } },
+  test: { include: ['server/**/*.test.ts'] },
 });

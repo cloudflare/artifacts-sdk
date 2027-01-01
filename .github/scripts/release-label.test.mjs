@@ -12,7 +12,7 @@ await test('isShippedPath classifies shipped vs non-shipped paths', () => {
   for (const path of [
     'packages/sdk/src/client.ts',
     'packages/sdk/package.json',
-    'packages/sdk/tsdown.config.ts',
+    'packages/sdk/vite.config.ts',
     'packages/sdk/scripts/copy-docs.mjs',
     'docs/quickstart.md',
     'llms.txt',
@@ -48,12 +48,12 @@ await test('decideRelease picks highest bump, waivers, and fails without changes
     { label: 'release: none', ok: true, reason: 'release PR' },
   );
   assert.equal(
-    decideRelease({ headRef: 'chore/tsdown', files: ['packages/sdk/tsdown.config.ts'], changesetBumps: [], currentLabels: ['release: next'] }).ok,
+    decideRelease({ headRef: 'chore/vite-config', files: ['packages/sdk/vite.config.ts'], changesetBumps: [], currentLabels: ['release: next'] }).ok,
     true,
   );
   const manualNone = decideRelease({
-    headRef: 'chore/tsdown',
-    files: ['packages/sdk/tsdown.config.ts'],
+    headRef: 'chore/vite-config',
+    files: ['packages/sdk/vite.config.ts'],
     changesetBumps: [],
     currentLabels: ['release: none'],
   });

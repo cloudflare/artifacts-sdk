@@ -2,7 +2,7 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { Suspense, startTransition, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vite-plus/test';
 import { createArtifactsClient } from './client.js';
 import type { ArtifactsClient } from './client.js';
 import { createArtifactsError } from './errors.js';

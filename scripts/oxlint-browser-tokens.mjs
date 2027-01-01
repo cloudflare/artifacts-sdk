@@ -1,4 +1,4 @@
-// An oxlint JS plugin for this repo's browser code (see oxlint.config.ts).
+// An oxlint JS plugin for this repo's browser code (see vite.config.ts).
 //
 // `no-fixed-authorization`: an `Authorization` value written into browser code
 // ships to every visitor. It flags a fixed string: `'Bearer alice'`, a template

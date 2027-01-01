@@ -1,5 +1,5 @@
 import { Effect, Layer } from 'effect';
-import { expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vite-plus/test';
 import { createArtifactsClient, createArtifactsLoaders } from './index.js';
 import {
   ArtifactsReader, ArtifactsService, ArtifactsTokenIssuer, ArtifactsTransportService, ArtifactsWriter,

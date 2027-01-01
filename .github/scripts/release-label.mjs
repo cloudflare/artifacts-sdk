@@ -19,7 +19,7 @@ const SHIPPED_EXACT = new Set([
   'packages/sdk/LICENSE',
   'packages/sdk/NOTICE',
   'packages/sdk/THIRD_PARTY_NOTICES.md',
-  'packages/sdk/tsdown.config.ts',
+  'packages/sdk/vite.config.ts',
   'packages/sdk/tsconfig.json',
   'packages/sdk/tsconfig.build.json',
   'packages/sdk/scripts/copy-docs.mjs',

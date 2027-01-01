@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Security hardening in the React provider: each test pins one fix.
 import { render, waitFor } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it } from 'vite-plus/test';
 import { ArtifactsProvider, useRepo } from './react/index.js';
 import { createTokenTransport } from './transport.js';
 

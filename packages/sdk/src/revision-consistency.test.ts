@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { expect, it } from 'vitest';
+import { expect, it } from 'vite-plus/test';
 import { allowAll } from './authorize.test-helpers.js';
 import { createArtifactsClient } from './client.js';
 import { createArtifactsLoaders } from './loaders.js';

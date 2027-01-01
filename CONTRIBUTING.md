@@ -37,6 +37,7 @@ CI runs all of these on every pull request. Run them before you push:
 ```sh
 pnpm check        # no old package name, then builds the SDK, lint, typecheck, unit tests,
                   # package contract, and the packed tarball installed into a temp app
+pnpm check:fix    # applies safe lint fixes
 pnpm test:dev     # React hook integration and perf tests
 pnpm check:docs   # type-checks every ts/tsx snippet in the docs
 pnpm check:repro  # two clean builds and packs give the same sha256

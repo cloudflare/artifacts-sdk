@@ -1,5 +1,5 @@
 // Security hardening: each test pins one fix, against the exact input that broke it.
-import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vite-plus/test';
 import { allowAll, everyRoute } from './authorize.test-helpers.js';
 import type { ArtifactsWorkerBinding, ArtifactsWorkerRepo } from './binding.js';
 import { createArtifactsClient } from './client.js';

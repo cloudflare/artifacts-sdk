@@ -34,9 +34,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
-          require-lockfile: true
+          node-version-file: .node-version
+          run-install: false
+      - run: vp install --frozen-lockfile
       - id: select-mode
         uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
 
@@ -54,9 +56,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
-          require-lockfile: true
+          node-version-file: .node-version
+          run-install: false
+      - run: vp install --frozen-lockfile
       - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         env:
           # @changesets/changelog-github reads it to link each entry to its pull request.
@@ -76,14 +80,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
-          require-lockfile: true
+          node-version-file: .node-version
+          run-install: false
+      - run: vp install --frozen-lockfile
       # Builds the SDK, then lint, typecheck, unit tests, the package contract and the
-      # packed check. Every package comes from the lockfile: the packed check links
-      # the locked packages instead of installing, so nothing new from the registry
-      # runs before the pack step.
-      - run: pnpm check
+      # packed check. Every project dependency comes from the lockfile: the packed check
+      # links the locked packages instead of installing. Outside the lockfile, setup-vp
+      # installs the Vite+ CLI with a script that it downloads when the job runs.
+      - run: vp run check
       - id: pack
         uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
@@ -116,9 +122,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
-          require-lockfile: true
+          node-version-file: .node-version
+          run-install: false
+      - run: vp install --frozen-lockfile
       - id: publish
         uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:

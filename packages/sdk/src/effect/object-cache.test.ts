@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import type { ArtifactRefs } from '../types.js';
 import { makeObjectCache } from './object-cache.js';
 import type { ObjectCache, ObjectCacheWriter } from './object-cache.js';

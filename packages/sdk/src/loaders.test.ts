@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vite-plus/test';
 import { allowAll, everyRoute } from './authorize.test-helpers.js';
 import { createArtifactsClient } from './client.js';
 import { ArtifactsIsDirectoryError, ArtifactsNotFoundError, ArtifactsRefNotFoundError, ArtifactsUnauthorizedError } from './errors.js';

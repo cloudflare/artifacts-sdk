@@ -12,9 +12,8 @@
  * is off). A real app mints tokens here, on the server, after `authorize` has
  * checked the user.
  */
-import type { ArtifactsWorkerBinding } from '@cloudflare/artifacts/server';
 import { createArtifactsHandler } from '@cloudflare/artifacts/server';
-import type { AuthorizeResult, AuthorizeRules, ParsedArtifactsRoute } from '@cloudflare/artifacts/server';
+import type { ArtifactsWorkerBinding, AuthorizeResult, AuthorizeRules, ParsedArtifactsRoute } from '@cloudflare/artifacts/server';
 
 interface Env {
   ARTIFACTS: ArtifactsWorkerBinding;

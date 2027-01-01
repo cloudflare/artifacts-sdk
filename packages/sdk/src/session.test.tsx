@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { expect, it } from 'vitest';
+import { expect, it } from 'vite-plus/test';
 import { everyRoute } from './authorize.test-helpers.js';
 import { createArtifactsClient } from './client.js';
 import { createMockArtifactsTransport } from './mock/index.js';

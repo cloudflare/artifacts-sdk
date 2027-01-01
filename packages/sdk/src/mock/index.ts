@@ -1,10 +1,9 @@
 import { isBinaryContent, sortTreeEntries } from '../diff.js';
 import { createArtifactsError, overBudget } from '../errors.js';
-import type { OverBudget } from '../errors.js';
+import type { ArtifactsError, OverBudget } from '../errors.js';
 import { readFilePathsQuery, routeCapMessage } from '../file-paths-route.js';
 import { assertKnownOptions } from '../options.js';
 import { namespaceError, REPO_NAME_RE } from '../paths.js';
-import type { ArtifactsError } from '../errors.js';
 import { TEMPLATE_NEEDS_ALLOW_LIST } from '../refs.js';
 import { matchesRepoSearch, normalizeSearchTerm } from '../repo-search.js';
 import { DEFAULT_NAMESPACE, parseArtifactsRequest } from '../routes.js';

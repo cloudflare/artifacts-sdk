@@ -1,6 +1,6 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { createArtifactsClient } from './client.js';
 import { createArtifactsError } from './errors.js';
 import { createMockArtifactsTransport } from './mock/index.js';

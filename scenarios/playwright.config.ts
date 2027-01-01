@@ -10,7 +10,7 @@ export default defineConfig({
   use: { baseURL: 'http://localhost:5190', viewport: { width: 1400, height: 900 } },
   webServer: [
     {
-      command: 'vite --port 5190 --strictPort',
+      command: 'vp dev --port 5190 --strictPort',
       url: 'http://localhost:5190/apps/agent-workspace/',
       reuseExistingServer: false,
     },

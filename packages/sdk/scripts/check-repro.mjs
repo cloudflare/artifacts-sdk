@@ -16,7 +16,8 @@ try {
   const packs = [1, 2].map((run) => {
     const dir = join(workDir, String(run));
     rmSync(join(pkgRoot, 'dist'), { recursive: true, force: true });
-    execFileSync('pnpm', ['build'], { cwd: pkgRoot, stdio: 'ignore' });
+    // Not `pnpm build`: that task can answer from its cache instead of building.
+    execFileSync('pnpm', ['exec', 'vp', 'pack'], { cwd: pkgRoot, stdio: 'ignore' });
     execFileSync('pnpm', ['pack', '--pack-destination', dir], { cwd: pkgRoot, stdio: 'ignore' });
     const tarball = join(dir, readdirSync(dir).find((file) => file.endsWith('.tgz')) ?? '');
     return { dir, tarball, digest: sha256(tarball) };

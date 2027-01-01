@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test } from 'vite-plus/test';
 import { readerAt } from './snapshot';
 import { gen, provide as provideEffect, runPromise } from 'effect/Effect';
 import { provide as provideLayer } from 'effect/Layer';

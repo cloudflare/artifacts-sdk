@@ -7,10 +7,8 @@ updates:
     groups:
       npm-0x-and-prerelease:
         patterns:
-          - "tsdown"
           - "publint"
           - "@cloudflare/oxlint-config"
-          - "tsrs"
         update-types:
           - minor
           - patch
@@ -18,10 +16,8 @@ updates:
         patterns:
           - "*"
         exclude-patterns:
-          - "tsdown"
           - "publint"
           - "@cloudflare/oxlint-config"
-          - "tsrs"
         update-types:
           - minor
           - patch

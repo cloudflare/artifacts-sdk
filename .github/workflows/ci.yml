@@ -21,18 +21,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installs the pnpm in package.json, the Node in .node-version, and the dependencies.
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      # Installs Vite+ and the pnpm in package.json, and the Node in .node-version.
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
+          node-version-file: .node-version
           cache: true
-          require-lockfile: true
+          run-install: false
+      - run: vp install --frozen-lockfile
       # Builds the SDK, then lint, typecheck, unit tests, the package contract, and
       # the packed tarball in a temp app (check-packed.mjs; it installs nothing).
-      - run: pnpm check
-      - run: pnpm test:dev
-      - run: pnpm check:docs
-      - run: pnpm check:repro
-      - run: pnpm build
+      - run: vp run check
+      - run: vp run test:dev
+      - run: vp run check:docs
+      - run: vp run check:repro
+      - run: vp run build
 
   node-floor:
     name: Node 20
@@ -43,19 +45,18 @@ jobs:
         with:
           persist-credentials: false
       # Builds and packs on the Node in .node-version: pnpm and the build tools need it.
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
+          node-version-file: .node-version
           cache: true
-          require-lockfile: true
-      - run: pnpm build:sdk
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run build:sdk
       - run: pnpm --filter @cloudflare/artifacts pack --pack-destination "$RUNNER_TEMP/pack"
       # Then, on the lowest Node engines.node allows, puts that tarball in a temp app
       # (linked to the locked packages, nothing installed), imports every entry point
       # and does one mock read.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 20
-      - run: node packages/sdk/scripts/check-node-floor.mjs "$RUNNER_TEMP"/pack/*.tgz
+      - run: vp env exec --node 20 node packages/sdk/scripts/check-node-floor.mjs "$RUNNER_TEMP"/pack/*.tgz
 
   scenarios:
     name: Scenarios
@@ -65,10 +66,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@4cbb64a53e7dfdd97c7d96a8ba859a70b38ed060 # v1.23.3
         with:
+          node-version-file: .node-version
           cache: true
-          require-lockfile: true
+          run-install: false
+      - run: vp install --frozen-lockfile
       - name: Read Playwright version
         id: playwright
         run: echo "version=$(node -p "require('./scenarios/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -84,4 +87,4 @@ jobs:
       - name: Install Playwright Chromium OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @scenarios/artifacts-sdk exec playwright install-deps chromium
-      - run: pnpm scenarios
+      - run: vp run scenarios
